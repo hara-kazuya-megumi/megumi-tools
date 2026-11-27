@@ -1538,9 +1538,41 @@
         }
       }
 
-      /** Directoryモード時：新規または既存ファイルをフォルダへ直接書き込む */
-      async function writeOrRenameInDirectory(item, targetName, finalBytes) {
-        if (!state.dirHandle) return;
+      /**
+       * 上書き事故防止：保存先フォルダに同じ名前のファイルが既にあれば「名前 (2).pdf」「名前 (3).pdf」…と
+       * 空いている名前を探して返す（年調書類などを別人のファイルで上書きしないため。設定に関係なく常に働く）。
+       * selfName … 自分自身の現在のファイル名（自分と同名なのは上書きではないので、そのまま使う）
+       */
+      async function findFreeNameInDir(dirHandle, name, selfName) {
+        const dotPos = name.lastIndexOf('.');
+        const base = dotPos > 0 ? name.slice(0, dotPos) : name;
+        const ext = dotPos > 0 ? name.slice(dotPos) : '';
+        let candidate = name;
+        let n = 2;
+        while (true) {
+          if (selfName && candidate.toLowerCase() === selfName.toLowerCase()) return candidate;
+          try {
+            await dirHandle.getFileHandle(candidate); // 見つかった＝同名ファイルあり → 次の番号へ
+          } catch (err) {
+            if (err && err.name === 'NotFoundError') return candidate; // 空いている名前
+            if (!err || err.name !== 'TypeMismatchError') throw err;   // 同名フォルダ（TypeMismatch）は使用中として次へ
+          }
+          candidate = `${base} (${n})${ext}`;
+          n++;
+        }
+      }
+
+      /** 上書きを避けるため名前を変えたときに知らせる */
+      function notifyRenamedToAvoidOverwrite(requestedName, savedName) {
+        if (requestedName !== savedName) {
+          showToast(`同じ名前のファイルがあったため「${savedName}」で保存しました（上書きしていません）`, 'warning');
+        }
+      }
+
+      /** Directoryモード時：新規または既存ファイルをフォルダへ直接書き込む（実際に保存した名前を返す） */
+      async function writeOrRenameInDirectory(item, requestedName, finalBytes) {
+        if (!state.dirHandle) return requestedName;
+        const targetName = await findFreeNameInDir(state.dirHandle, requestedName, item.currentDiskName);
         const isFormatChanged = item.kind === 'image' && targetName.toLowerCase().endsWith('.pdf');
 
         // バイナリ変更なし＆ネイティブmove対応時は高速move
@@ -1549,7 +1581,7 @@
             await item.handle.move(targetName);
             item.currentDiskName = targetName;
           }
-          return;
+          return targetName;
         }
 
         // 新規ファイル書き出し＋旧ファイル削除（回転や画像PDF化を行った場合も確実反映）
@@ -1563,6 +1595,7 @@
         }
         item.handle = newHandle;
         item.currentDiskName = targetName;
+        return targetName;
       }
 
       /** 現在のアイテムをリネーム確定して次へ進む */
@@ -1585,15 +1618,17 @@
             item.outputBytes = null;
           }
 
+          let savedName = fullName;
           if (state.mode === 'directory') {
-            await writeOrRenameInDirectory(item, fullName, finalBytes);
+            savedName = await writeOrRenameInDirectory(item, fullName, finalBytes);
           }
 
-          item.newName = fullName;
+          item.newName = savedName;
           item.status = 'done';
           item.meta = { ...state.form };
 
-          showToast(`確定: ${fullName}`, 'success');
+          showToast(`確定: ${savedName}`, 'success');
+          notifyRenamedToAvoidOverwrite(fullName, savedName);
           prepareFormAfterConfirm();
           advanceToNextPending(item.id);
         } catch (err) {
@@ -1642,8 +1677,10 @@
 
           // フォルダ直接モードなら切り出したPDFもその場でフォルダへ保存
           let newFileHandle = null;
+          let sliceName = fullName; // 実際に保存した名前（同名ファイルがあれば連番付き）
           if (state.mode === 'directory' && state.dirHandle) {
-            newFileHandle = await state.dirHandle.getFileHandle(fullName, { create: true });
+            sliceName = await findFreeNameInDir(state.dirHandle, fullName, null);
+            newFileHandle = await state.dirHandle.getFileHandle(sliceName, { create: true });
             const w = await newFileHandle.createWritable();
             await w.write(slicedBytes);
             await w.close();
@@ -1655,8 +1692,8 @@
             kind: 'pdf',
             mimeType: 'application/pdf',
             originalName: `${item.originalName} (先頭${sliceCount}P切出)`,
-            currentDiskName: fullName,
-            newName: fullName,
+            currentDiskName: sliceName,
+            newName: sliceName,
             status: 'done',
             bytes: slicedBytes,
             outputBytes: null,
@@ -1682,7 +1719,8 @@
           selectItem(item.id); // 繰り上がった次の先頭ページを即表示！
           document.getElementById('inputSplitHeadCount').value = '1';
 
-          showToast(`先頭${sliceCount}Pを「${fullName}」で確定！残り${item.pageCount}Pを表示中`, 'success');
+          showToast(`先頭${sliceCount}Pを「${sliceName}」で確定！残り${item.pageCount}Pを表示中`, 'success');
+          notifyRenamedToAvoidOverwrite(fullName, sliceName);
         } catch (err) {
           console.error(err);
           showToast('PDFの切り出し中にエラーが発生しました: ' + err.message, 'error');
@@ -2392,9 +2430,12 @@
         try {
           const outDir = await window.showDirectoryPicker({ mode: 'readwrite' });
           let count = 0;
+          let renamedCount = 0; // 同名ファイルがあり連番を付けて保存した件数
           for (const it of doneItems) {
             const data = it.outputBytes || it.bytes;
-            const fh = await outDir.getFileHandle(it.newName, { create: true });
+            const saveName = await findFreeNameInDir(outDir, it.newName, null);
+            if (saveName !== it.newName) renamedCount++;
+            const fh = await outDir.getFileHandle(saveName, { create: true });
             const w = await fh.createWritable();
             await w.write(data);
             await w.close();
@@ -2402,6 +2443,13 @@
           }
           document.getElementById('modalSaveExport').classList.add('hidden');
           showToast(`${count} 件のファイルを指定フォルダへ書き出しました！`, 'success');
+          if (renamedCount > 0) {
+            await askConfirm({
+              title: '同じ名前のファイルがありました',
+              message: `保存先に同じ名前のファイルが ${renamedCount} 件あったため、上書きせず「名前 (2).pdf」のように番号を付けて保存しました。\n保存先フォルダで重複していないか確認してください。`,
+              showCancel: false
+            });
+          }
         } catch (err) {
           if (err && err.name === 'AbortError') return;
           showToast('フォルダ書き出しに失敗しました（連続ダウンロードをお試しください）', 'error');
