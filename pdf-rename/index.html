@@ -1,0 +1,3465 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <!-- 作成：尾形（所内作成ツール）
+       2026-11-27 公開時改修：外部CDN読込をやめ、部品を同じフォルダの vendor/ に同梱
+       （pdf-lib 1.17.1／SheetJS 0.20.3＝0.18.5の既知脆弱性の修正版／Tailwind 3.4.17ビルド済CSS／Webフォント読込は削除） -->
+  <title>PDF爆速リネーム＆分割・結合ツール（完全ローカル処理版）</title>
+
+  <!-- Tailwind CSS (UIスタイリング用・ビルド済み) -->
+  <link rel="stylesheet" href="vendor/tailwind.min.css">
+  <!-- pdf-lib (ブラウザメモリ内でのPDF分割・結合・画像PDF化・回転用) -->
+  <script src="vendor/pdf-lib.min.js"></script>
+  <!-- SheetJS (ブラウザメモリ内でのExcel .xlsx/.xls 読み込み用) -->
+  <script src="vendor/xlsx.full.min.js"></script>
+
+  <style>
+    /* 日本語視認性に優れたシステムフォント設定・スクロールバー調整（外部フォントは読み込まない） */
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Kaku Gothic ProN", "Hiragino Sans", Meiryo, sans-serif;
+    }
+
+    /* スクロールバーを細く見やすく調整 */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #f1f5f9;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+
+    /* ドラッグ＆ドロップ中のハイライト */
+    .drag-over-ring {
+      outline: 3px dashed #2563eb;
+      outline-offset: -6px;
+      background-color: rgba(239, 246, 255, 0.9) !important;
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-900 h-screen w-screen overflow-hidden flex flex-col select-none">
+
+  <!-- 非表示ファイル選択Input群 -->
+  <input type="file" id="filePickerInput" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" multiple class="hidden">
+  <input type="file" id="rosterFileInput" accept=".xlsx,.xls,.csv,.tsv,.txt" class="hidden">
+  <input type="file" id="mergeAddFileInput" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" multiple class="hidden">
+
+  <!-- ==================== 1. ヘッダーバー ==================== -->
+  <header class="bg-white border-b border-slate-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 shrink-0 z-20 shadow-sm">
+    <!-- 左側：タイトル＆完全ローカル安心バッジ -->
+    <div class="flex items-center gap-2.5 flex-wrap">
+      <div class="flex items-center gap-2">
+        <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-800 to-blue-600 text-white flex items-center justify-center shadow-sm">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+            <path d="M9 15h6"></path>
+            <path d="M12 12v6"></path>
+          </svg>
+        </div>
+        <h1 class="text-sm sm:text-base font-bold text-slate-800 tracking-tight">PDF爆速リネーム＆分割・結合ツール</h1>
+        <span class="text-xs text-slate-500">作成：尾形</span>
+      </div>
+
+      <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200" title="PDFや社員名簿のデータは外部サーバーへ一切送信されず、100%お使いのブラウザ内メモリのみで処理されます">
+        🔒 ローカル処理のみ（外部送信ゼロ）
+      </span>
+
+      <span id="workModeBadge" class="hidden xl:inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-800 border border-blue-200">
+        待機中
+      </span>
+    </div>
+
+    <!-- 右側：読み込み・保存・設定アクション -->
+    <div class="flex items-center gap-1.5 flex-wrap">
+      <button id="btnAddFiles" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white shadow-sm transition">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+        ファイル追加 (PDF/画像)
+      </button>
+
+      <button id="btnOpenFolder" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-900 text-white shadow-sm transition" title="Chrome / Edge でフォルダ内の実ファイルを直接リネーム・書き出し可能">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+        スキャンフォルダを開く
+      </button>
+
+      <div class="h-5 w-px bg-slate-200 mx-0.5 hidden sm:block"></div>
+
+      <button id="btnOpenSaveMenu" type="button" disabled class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 disabled:pointer-events-none text-white shadow-sm transition">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+        変更済みを一括保存 (<span id="headerDoneCount">0</span>)
+      </button>
+
+      <button id="btnOpenRulesModal" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 transition">
+        ⚙ 命名ルール設定
+      </button>
+
+      <button id="btnOpenHelpModal" type="button" class="inline-flex items-center justify-center w-8 h-8 rounded-lg text-xs font-bold bg-white hover:bg-slate-50 text-slate-600 border border-slate-300 transition" title="ショートカット・使い方">
+        ?
+      </button>
+    </div>
+  </header>
+
+  <!-- ==================== メイン3カラム領域 ==================== -->
+  <main class="flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-0 overflow-y-auto lg:overflow-hidden">
+
+    <!-- ==================== 2. 左カラム：作業ファイル一覧＆結合パネル (3/12) ==================== -->
+    <aside id="leftDropPane" class="lg:col-span-3 bg-white border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col min-h-[280px] lg:min-h-0">
+      <!-- 進捗＆フィルタヘッダー -->
+      <div class="p-3 bg-slate-50 border-b border-slate-200 space-y-2 shrink-0">
+        <div class="flex items-center justify-between text-xs">
+          <span class="font-bold text-slate-700 flex items-center gap-1.5">
+            作業ファイル一覧
+            <span id="totalFileBadge" class="px-1.5 py-0.5 rounded-md bg-slate-200 text-slate-700 text-[11px]">0</span>
+          </span>
+          <span id="progressStatsText" class="text-[11px] font-semibold text-slate-500">完了 0 / 0</span>
+        </div>
+
+        <div class="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+          <div id="progressBarFill" class="h-full bg-gradient-to-r from-blue-600 to-emerald-500 transition-all duration-300" style="width: 0%;"></div>
+        </div>
+
+        <!-- フィルタタブ -->
+        <div class="grid grid-cols-3 gap-1 pt-0.5">
+          <button type="button" data-filter="all" class="filter-tab-btn py-1 px-2 rounded-md text-[11px] font-semibold bg-slate-800 text-white transition">すべて</button>
+          <button type="button" data-filter="pending" class="filter-tab-btn py-1 px-2 rounded-md text-[11px] font-semibold bg-white text-slate-600 border border-slate-200 hover:bg-slate-100 transition">未処理のみ</button>
+          <button type="button" data-filter="done" class="filter-tab-btn py-1 px-2 rounded-md text-[11px] font-semibold bg-white text-slate-600 border border-slate-200 hover:bg-slate-100 transition">処理済み</button>
+        </div>
+      </div>
+
+      <!-- 複数選択・結合アクションバー -->
+      <div class="px-3 py-2 bg-slate-100/80 border-b border-slate-200 flex items-center justify-between gap-1.5 shrink-0">
+        <label class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer">
+          <input type="checkbox" id="chkSelectAllFiles" class="w-3.5 h-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500">
+          <span>全選択 (<span id="checkedCountText">0</span>)</span>
+        </label>
+
+        <div class="flex items-center gap-1">
+          <button id="btnOpenMergeModal" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition" title="選択したPDFや画像を1つのPDFに結合します">
+            <span>🔗 結合</span>
+          </button>
+          <button id="btnRemoveChecked" type="button" disabled class="inline-flex items-center px-2 py-1 rounded-md text-[11px] font-semibold bg-white hover:bg-rose-50 text-rose-600 border border-slate-300 disabled:opacity-40 disabled:pointer-events-none transition" title="チェックした項目を作業リストから除外します（元ファイルは消えません）">
+            除外
+          </button>
+        </div>
+      </div>
+
+      <!-- ファイルリスト本体 -->
+      <div id="fileListContainer" class="flex-1 overflow-y-auto p-2 space-y-1.5 select-text">
+        <!-- JSで描画 -->
+      </div>
+    </aside>
+
+    <!-- ==================== 3. 中央カラム：大型プレビュー＆PDF分割バー (5/12) ==================== -->
+    <section id="centerDropPane" class="lg:col-span-5 bg-slate-200/80 border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col min-h-[440px] lg:min-h-0 relative">
+      <!-- プレビュー上部ナビ＆回転ツールバー -->
+      <div class="bg-white border-b border-slate-200 px-3 py-2 flex items-center justify-between gap-2 shrink-0">
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center gap-1.5">
+            <span id="previewTypeBadge" class="hidden px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-300">PDF</span>
+            <p id="previewTitleText" class="text-xs font-bold text-slate-800 truncate">ファイル未選択</p>
+          </div>
+          <p id="previewSubText" class="text-[11px] text-slate-500 truncate">PDFまたは画像（JPG/PNG）を追加してください</p>
+        </div>
+
+        <div class="flex items-center gap-1 shrink-0">
+          <!-- 画像ズームコントロール（画像選択時のみ表示） -->
+          <div id="imageZoomControls" class="hidden items-center gap-0.5 mr-1 bg-slate-100 p-0.5 rounded-lg border border-slate-200">
+            <button id="btnImgZoomOut" type="button" class="px-2 py-0.5 text-xs font-bold text-slate-700 hover:bg-white rounded" title="縮小">−</button>
+            <button id="btnImgZoomReset" type="button" class="px-1.5 py-0.5 text-[11px] font-semibold text-slate-600 hover:bg-white rounded">100%</button>
+            <button id="btnImgZoomIn" type="button" class="px-2 py-0.5 text-xs font-bold text-slate-700 hover:bg-white rounded" title="拡大">＋</button>
+          </div>
+
+          <button id="btnRotateCurrent" type="button" disabled class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 disabled:opacity-40 disabled:pointer-events-none transition" title="逆さまにスキャンされたPDF全ページや画像を右に90度回転します">
+            ↻ 90°回転
+          </button>
+
+          <button id="btnPrevItem" type="button" disabled class="px-2 py-1 rounded-lg text-xs font-semibold bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 disabled:opacity-40 disabled:pointer-events-none transition" title="前のファイル (Alt+↑)">↑</button>
+          <button id="btnNextItem" type="button" disabled class="px-2 py-1 rounded-lg text-xs font-semibold bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 disabled:opacity-40 disabled:pointer-events-none transition" title="次のファイル (Alt+↓)">↓</button>
+        </div>
+      </div>
+
+      <!-- ★PDF分割ツールバー（複数ページのPDF選択時に強調表示） -->
+      <div id="pdfSplitToolbar" class="hidden bg-amber-50 border-b border-amber-200 px-3 py-2 shrink-0 space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5">
+            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-500 text-white">
+              ✂ 複数ページPDF (<span id="splitBarTotalPages">0</span>P)
+            </span>
+            <span class="text-xs font-semibold text-amber-950">先頭から切り出して即リネーム、または分割展開ができます</span>
+          </div>
+
+          <!-- 方式B：一括・範囲指定分割ボタン -->
+          <div class="flex items-center gap-1">
+            <button id="btnSplitAllSingle" type="button" class="px-2 py-1 rounded-md text-[11px] font-semibold bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 transition" title="全ページを1ページずつの個別PDFに分解して左リストに並べます">
+              全ページ1枚ずつ分割
+            </button>
+            <button id="btnOpenRangeSplitModal" type="button" class="px-2 py-1 rounded-md text-[11px] font-semibold bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 transition" title="1-2, 3, 4-6 のようにページ範囲を指定して分割します">
+              範囲指定で分割...
+            </button>
+          </div>
+        </div>
+
+        <!-- 方式A（イチオシ）：先頭からNページ切り出し＆即リネーム確定 -->
+        <div class="bg-white/90 border border-amber-300 rounded-lg p-2 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <span class="text-xs font-bold text-slate-800">先頭から</span>
+            <input id="inputSplitHeadCount" type="number" min="1" value="1" class="w-14 px-2 py-1 text-center text-xs font-bold border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-amber-500">
+            <span class="text-xs font-bold text-slate-800">ページ分を</span>
+            <div class="inline-flex rounded-md shadow-sm" role="group">
+              <button type="button" data-quick-split="1" class="quick-split-btn px-2 py-0.5 text-[11px] font-bold bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 rounded-l-md">1P</button>
+              <button type="button" data-quick-split="2" class="quick-split-btn px-2 py-0.5 text-[11px] font-bold bg-white hover:bg-amber-100 text-amber-900 border-t border-b border-r border-amber-300">2P</button>
+              <button type="button" data-quick-split="3" class="quick-split-btn px-2 py-0.5 text-[11px] font-bold bg-white hover:bg-amber-100 text-amber-900 border-t border-b border-r border-amber-300 rounded-r-md">3P</button>
+            </div>
+          </div>
+
+          <button id="btnSliceAndRename" type="button" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-600 hover:bg-amber-700 text-white shadow-sm transition">
+            <span>✂ 切り出して右の名前で確定</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- メインプレビューステージ -->
+      <div id="previewStage" class="flex-1 relative flex items-center justify-center overflow-hidden">
+        <!-- PDF表示用 iframe -->
+        <iframe id="pdfPreviewFrame" title="PDFプレビュー" class="hidden w-full h-full border-0 bg-slate-700"></iframe>
+
+        <!-- 画像表示用コンテナ -->
+        <div id="imagePreviewContainer" class="hidden w-full h-full overflow-auto p-4 items-center justify-center bg-slate-800/90">
+          <img id="imagePreviewEl" alt="画像プレビュー" class="max-w-full max-h-full object-contain rounded shadow-lg transition-transform duration-150">
+        </div>
+
+        <!-- 初期空状態ガイド（すぐ試せるサンプル生成ボタン付き） -->
+        <div id="emptyStateGuide" class="max-w-md mx-4 bg-white rounded-2xl border-2 border-dashed border-slate-300 p-6 text-center shadow-sm space-y-4">
+          <div class="w-14 h-14 rounded-2xl bg-blue-50 text-blue-600 mx-auto flex items-center justify-center">
+            <svg class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><polyline points="9 15 12 12 15 15"/></svg>
+          </div>
+          <div>
+            <h2 class="text-base font-bold text-slate-800">ここにPDF・画像をドラッグ＆ドロップ</h2>
+            <p class="text-xs text-slate-500 mt-1 leading-relaxed">
+              スキャンした年末調整PDF（複数ページ束もOK）や、スマホ撮影の控除証明書画像（JPG/PNG）をまとめて読み込めます。
+            </p>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-center gap-2">
+            <button id="btnEmptyAddFiles" type="button" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-sm transition">
+              ファイルを選択して開始
+            </button>
+            <button id="btnEmptyOpenFolder" type="button" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-900 text-white shadow-sm transition">
+              スキャンフォルダを開く
+            </button>
+          </div>
+
+          <div class="pt-3 border-t border-slate-100 flex flex-col items-center gap-2">
+            <span class="text-[11px] text-slate-400">手元にテスト用PDFがない場合、今すぐ動作を試せます：</span>
+            <button id="btnGenerateSamplePdf" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 transition">
+              🧪 お試し用サンプルPDF（3ページ束＋単票）を生成してテスト
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 4. 右カラム：リネーム操作パネル (4/12) ==================== -->
+    <aside class="lg:col-span-4 bg-white flex flex-col min-h-0">
+      <div class="flex-1 overflow-y-auto p-3.5 space-y-3.5 select-text">
+
+        <!-- セクション1：社員番号・氏名（Excel/CSV名簿対応） -->
+        <div class="bg-slate-50/70 border border-slate-200 rounded-xl p-3 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5">
+              <span class="w-5 h-5 rounded-md bg-blue-600 text-white text-xs font-bold inline-flex items-center justify-center">1</span>
+              <h3 class="text-xs font-bold text-slate-800">社員番号・氏名</h3>
+              <span id="rosterCountBadge" class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-100 text-blue-800">名簿 0名</span>
+            </div>
+            <button id="btnOpenRosterModal" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-white hover:bg-blue-50 text-blue-700 border border-blue-300 shadow-sm transition">
+              📊 名簿を登録・読込 (Excel/CSV)
+            </button>
+          </div>
+
+          <!-- クイック検索ボックス -->
+          <div class="relative">
+            <input
+              id="empSearchInput"
+              type="text"
+              autocomplete="off"
+              placeholder="社員番号・氏名・フリガナで検索 (Alt+S / ↑↓・Enter)"
+              class="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+            >
+            <svg class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+
+            <!-- インクリメンタル検索候補リスト -->
+            <div id="empSearchDropdown" class="hidden absolute left-0 right-0 top-full mt-1 bg-white border border-slate-300 rounded-xl shadow-xl max-h-52 overflow-y-auto z-30 divide-y divide-slate-100"></div>
+          </div>
+
+          <!-- 社員番号・氏名 入力欄 -->
+          <div class="grid grid-cols-12 gap-2">
+            <div class="col-span-4">
+              <label for="inputEmpId" class="block text-[11px] font-semibold text-slate-600 mb-0.5">社員番号</label>
+              <input id="inputEmpId" type="text" autocomplete="off" placeholder="例: 1001" class="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </div>
+            <div class="col-span-8">
+              <div class="flex items-center justify-between mb-0.5">
+                <label for="inputEmpName" class="text-[11px] font-semibold text-slate-600">氏名</label>
+                <button id="btnQuickToggleSpaceMode" type="button" class="text-[10px] font-semibold text-blue-700 hover:underline" title="クリックで氏名のスペース処理モードを切り替えられます">
+                  空白: 半角スペースを残す
+                </button>
+              </div>
+              <input id="inputEmpName" type="text" autocomplete="off" placeholder="例: 山田 太郎" class="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </div>
+          </div>
+
+          <!-- 同一社員ピン留めオプション -->
+          <div class="flex items-center justify-between pt-0.5">
+            <label class="inline-flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer font-medium">
+              <input id="chkKeepEmployee" type="checkbox" class="w-3.5 h-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500">
+              <span>📌 同じ社員が続くので確定後も社員情報を維持する</span>
+            </label>
+            <button id="btnClearEmpFields" type="button" class="text-[11px] text-slate-400 hover:text-slate-600">クリア</button>
+          </div>
+        </div>
+
+        <!-- セクション2：書類種別（「★よく使う」＋「カテゴリタブ＆フィルタ」2段構成） -->
+        <div class="bg-slate-50/70 border border-slate-200 rounded-xl p-3 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5">
+              <span class="w-5 h-5 rounded-md bg-blue-600 text-white text-xs font-bold inline-flex items-center justify-center">2</span>
+              <h3 class="text-xs font-bold text-slate-800">書類種別</h3>
+              <span class="text-[10px] text-slate-500">(★クリックでよく使うへ固定)</span>
+            </div>
+            <button id="btnOpenDocTypeManager" type="button" class="text-xs font-semibold text-blue-700 hover:underline">
+              ＋種別を追加・整理
+            </button>
+          </div>
+
+          <!-- 上段：【★よく使う（ピン留め）】ショートカット付き大型ボタン -->
+          <div class="bg-amber-50/70 border border-amber-200/80 rounded-lg p-2 space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-bold text-amber-900 flex items-center gap-1">
+                ★ よく使う種別 <span class="font-normal text-amber-700">(Alt+1〜9対応)</span>
+              </span>
+            </div>
+            <div id="pinnedDocTypesGrid" class="flex flex-wrap gap-1.5">
+              <!-- JS描画 -->
+            </div>
+          </div>
+
+          <!-- 下段：【カテゴリタブ＆フィルタ】 -->
+          <div class="space-y-2 pt-0.5">
+            <div class="flex items-center justify-between gap-1.5 flex-wrap">
+              <div id="docCategoryTabs" class="flex items-center gap-1 flex-wrap">
+                <button type="button" data-cat="年末調整" class="doc-cat-tab px-2.5 py-1 rounded-md text-[11px] font-bold bg-slate-800 text-white transition">年末調整</button>
+                <button type="button" data-cat="入退社・社保" class="doc-cat-tab px-2.5 py-1 rounded-md text-[11px] font-semibold bg-white text-slate-600 border border-slate-200 hover:bg-slate-100 transition">入退社・社保</button>
+                <button type="button" data-cat="すべて" class="doc-cat-tab px-2.5 py-1 rounded-md text-[11px] font-semibold bg-white text-slate-600 border border-slate-200 hover:bg-slate-100 transition">すべて / カスタム</button>
+              </div>
+
+              <input id="docTypeFilterInput" type="text" placeholder="種別を絞り込み..." class="w-28 sm:w-32 px-2 py-1 text-[11px] bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-blue-500">
+            </div>
+
+            <div id="categoryDocTypesList" class="max-h-28 overflow-y-auto flex flex-wrap gap-1.5 p-1 bg-white rounded-lg border border-slate-200">
+              <!-- JS描画 -->
+            </div>
+          </div>
+
+          <!-- 書類種別（直接自由入力・追記）＆任意日付/メモ -->
+          <div class="grid grid-cols-12 gap-2 pt-1">
+            <div class="col-span-7">
+              <label for="inputDocTypeFree" class="block text-[11px] font-semibold text-slate-600 mb-0.5">選択中の書類種別（手入力・編集OK）</label>
+              <input id="inputDocTypeFree" type="text" autocomplete="off" placeholder="例: 扶養控除等申告書" class="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </div>
+            <div class="col-span-5">
+              <label for="inputExtraNote" class="block text-[11px] font-semibold text-slate-600 mb-0.5">年度・補足メモ (任意)</label>
+              <input id="inputExtraNote" type="text" autocomplete="off" placeholder="例: 2026 / 再提出" class="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </div>
+          </div>
+        </div>
+
+        <!-- 画像単体選択時のみの出力形式オプション -->
+        <div id="imageConvertOptionBar" class="hidden bg-indigo-50 border border-indigo-200 rounded-xl px-3 py-2 items-center justify-between gap-2">
+          <label class="inline-flex items-center gap-2 text-xs font-semibold text-indigo-950 cursor-pointer">
+            <input id="chkConvertSingleImageToPdf" type="checkbox" checked class="w-4 h-4 rounded border-indigo-300 text-indigo-600 focus:ring-indigo-500">
+            <span>画像（JPG/PNG）をA4サイズのPDFに変換して確定する</span>
+          </label>
+        </div>
+
+      </div>
+
+      <!-- セクション3：リアルタイムファイル名プレビュー＆確定ボタン（下部固定） -->
+      <div class="p-3.5 bg-slate-50 border-t border-slate-200 space-y-2.5 shrink-0">
+        <!-- リアルタイムプレビュー枠 -->
+        <div class="bg-gradient-to-b from-white to-blue-50/60 border border-blue-200 rounded-xl p-2.5">
+          <div class="flex items-center justify-between text-[11px] mb-1">
+            <span class="font-bold text-blue-900">生成ファイル名プレビュー</span>
+            <span id="filenameLengthInfo" class="text-slate-400 font-mono"></span>
+          </div>
+          <div id="realtimeFilenameBox" class="font-mono text-sm font-bold text-slate-800 break-all bg-white border border-blue-100 rounded-lg px-2.5 py-1.5 min-h-[34px] flex items-center">
+            <span class="text-slate-400 font-normal text-xs">ファイルを選択してください</span>
+          </div>
+          <p id="illegalCharNotice" class="hidden text-[10px] text-amber-700 mt-1 font-medium">
+            ※ ファイル名に使用できない記号（\ / : * ? " &lt; &gt; |）は自動で「_」に置換されました。
+          </p>
+        </div>
+
+        <!-- 確定大型ボタン -->
+        <button id="btnConfirmRename" type="button" disabled class="w-full py-2.5 px-4 rounded-xl text-sm font-bold bg-blue-600 hover:bg-blue-700 active:translate-y-px disabled:opacity-40 disabled:pointer-events-none text-white shadow-md flex items-center justify-center gap-2 transition">
+          <span id="btnConfirmMainLabel">この名前で確定して次へ</span>
+          <kbd class="px-1.5 py-0.5 text-[10px] font-mono bg-blue-800/70 rounded text-blue-100">Ctrl+Enter</kbd>
+        </button>
+
+        <div class="grid grid-cols-2 gap-2">
+          <button id="btnSkipFile" type="button" disabled class="py-1.5 px-3 rounded-lg text-xs font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 disabled:opacity-40 disabled:pointer-events-none transition">
+            スキップして次へ
+          </button>
+          <button id="btnResetItem" type="button" disabled class="py-1.5 px-3 rounded-lg text-xs font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 disabled:opacity-40 disabled:pointer-events-none transition">
+            未処理に戻す
+          </button>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- =========================================================================
+       モーダル1：社員名簿管理 ＆ Excel / CSV 列マッピング読込モーダル
+       ========================================================================= -->
+  <div id="modalRoster" class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-[1px] z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+        <div>
+          <h2 class="text-base font-bold text-slate-800">社員名簿の登録・Excel / CSV読込</h2>
+          <p class="text-xs text-slate-500">読み込んだ名簿はブラウザ内のlocalStorageにのみ保存されます（外部送信ゼロ）</p>
+          <p class="text-xs font-bold text-red-700">⚠ 名簿はこのブラウザに残ります。共用PCでは作業後に必ず「全件削除」してください。</p>
+        </div>
+        <button type="button" data-close-modal="modalRoster" class="w-8 h-8 rounded-lg hover:bg-slate-200 text-slate-500 font-bold">✕</button>
+      </div>
+
+      <div class="p-5 overflow-y-auto space-y-5 flex-1 select-text">
+        <!-- Excel / CSV ドラッグ＆ドロップ読込枠 -->
+        <div id="rosterDropArea" class="border-2 border-dashed border-blue-300 bg-blue-50/50 rounded-xl p-4 text-center space-y-2 transition">
+          <p class="text-xs font-bold text-blue-950">
+            📁 Excelファイル（.xlsx / .xls）または CSVファイルをここにドロップ、または選択
+          </p>
+          <p class="text-[11px] text-slate-600">
+            推奨レイアウト例：<strong>B列＝社員番号、C列＝氏名（半角スペースありOK）、D列＝フリガナ（任意）</strong><br>
+            ※どの列に何が入っていても、読み込み後に下のプレビュー画面で列を指定できます（UTF-8 / Shift-JIS自動判別）
+          </p>
+          <div class="pt-1 flex justify-center gap-2">
+            <button id="btnTriggerRosterFile" type="button" class="px-4 py-1.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-sm">
+              Excel / CSVファイルを選択
+            </button>
+            <button id="btnLoadSampleRoster" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-300">
+              サンプル名簿を投入
+            </button>
+          </div>
+        </div>
+
+        <!-- ファイル読み込み後の列マッピング＆5行プレビュー（読込時に表示） -->
+        <div id="rosterColumnMapperBox" class="hidden bg-emerald-50/70 border border-emerald-300 rounded-xl p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-bold text-emerald-950">📊 ファイル読込プレビュー（列を指定してインポート）</h3>
+            <span id="loadedSheetMeta" class="text-[11px] text-emerald-800 font-semibold"></span>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div>
+              <label class="block text-[11px] font-bold text-slate-700 mb-1">社員番号の列</label>
+              <select id="selColEmpId" class="w-full px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-lg"></select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-700 mb-1">氏名の列</label>
+              <select id="selColEmpName" class="w-full px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-lg"></select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-700 mb-1">フリガナの列 (任意)</label>
+              <select id="selColEmpKana" class="w-full px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-lg"></select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-700 mb-1">取込開始行</label>
+              <select id="selStartRow" class="w-full px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-lg">
+                <option value="1">2行目から (1行目は見出し)</option>
+                <option value="0">1行目からすべて取込</option>
+                <option value="2">3行目から</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- 先頭5行テーブル -->
+          <div class="overflow-x-auto bg-white rounded-lg border border-slate-200">
+            <table id="rosterPreviewTable" class="w-full text-[11px] text-left border-collapse"></table>
+          </div>
+
+          <div class="flex items-center justify-end gap-2">
+            <label class="inline-flex items-center gap-1.5 text-xs text-slate-700 mr-auto cursor-pointer">
+              <input id="chkReplaceExistingRoster" type="checkbox" checked class="w-3.5 h-3.5 rounded text-emerald-600">
+              <span>既存の名簿を上書きして入れ替える（OFFの場合は追記）</span>
+            </label>
+            <button id="btnExecuteImportRoster" type="button" class="px-4 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm">
+              この列設定で名簿を取り込む
+            </button>
+          </div>
+        </div>
+
+        <!-- Excelからの直接コピペ追加＆登録済み一覧 -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="space-y-1.5">
+            <label class="block text-xs font-bold text-slate-700">Excelから直接コピー＆ペースト追加</label>
+            <p class="text-[11px] text-slate-500">「社員番号 [タブ/カンマ] 氏名 [タブ/カンマ] フリガナ(任意)」を貼り付け</p>
+            <textarea id="rosterPasteTextarea" rows="6" placeholder="1001&#9;山田 太郎&#9;ヤマダ タロウ&#10;1002&#9;佐藤 花子&#9;サトウ ハナコ" class="w-full p-2.5 text-xs font-mono border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"></textarea>
+            <button id="btnAddPastedRoster" type="button" class="w-full py-1.5 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-900 text-white">
+              貼り付けたテキストを名簿に追加・更新
+            </button>
+          </div>
+
+          <div class="space-y-1.5 flex flex-col">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-slate-700">登録済み名簿 (<span id="modalRosterCount">0</span>名)</span>
+              <button id="btnClearAllRoster" type="button" class="text-[11px] font-semibold text-rose-600 hover:underline">全件削除</button>
+            </div>
+            <div id="registeredRosterList" class="flex-1 max-h-48 overflow-y-auto border border-slate-200 rounded-xl divide-y divide-slate-100 bg-slate-50">
+              <!-- JS描画 -->
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="px-5 py-3 border-t border-slate-200 bg-slate-50 flex justify-end">
+        <button type="button" data-close-modal="modalRoster" class="px-5 py-1.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white">完了して閉じる</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       モーダル2：ファイル結合（複数PDF ＋ JPG/PNG → 1つのPDF）モーダル
+       ========================================================================= -->
+  <div id="modalMerge" class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-[1px] z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[88vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+        <div>
+          <h2 class="text-base font-bold text-slate-800">🔗 複数PDF・画像を1つのPDFに結合</h2>
+          <p class="text-xs text-slate-500">バラバラにスキャンした控除証明書やスマホ撮影写真（JPG/PNG）を1つにまとめます</p>
+        </div>
+        <button type="button" data-close-modal="modalMerge" class="w-8 h-8 rounded-lg hover:bg-slate-200 text-slate-500 font-bold">✕</button>
+      </div>
+
+      <div id="mergeModalDropZone" class="p-5 overflow-y-auto space-y-4 flex-1">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <span class="text-xs font-bold text-slate-700">結合する順番（↑↓ボタンで並び替え・個別回転が可能）</span>
+          <button id="btnAddMoreToMerge" type="button" class="px-3 py-1 rounded-lg text-xs font-semibold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200">
+            ＋ ファイルを追加 (ドロップも可)
+          </button>
+        </div>
+
+        <div id="mergeItemsList" class="space-y-1.5 max-h-64 overflow-y-auto pr-1">
+          <!-- JS描画 -->
+        </div>
+
+        <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
+          <label class="flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer">
+            <input id="chkMergeFitA4" type="checkbox" checked class="w-4 h-4 rounded text-indigo-600">
+            <span>画像（JPG/PNG）をA4サイズに自動フィットしてPDF化する（アスペクト比維持・余白付き）</span>
+          </label>
+          <label class="flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer">
+            <input id="chkRemoveSourceAfterMerge" type="checkbox" class="w-4 h-4 rounded text-indigo-600">
+            <span>結合完了後、結合元のファイルを作業リストから除外する</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="px-5 py-3.5 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-end gap-2">
+        <button type="button" data-close-modal="modalMerge" class="px-4 py-2 rounded-xl text-xs font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-300">キャンセル</button>
+        <button id="btnMergeDownloadNow" type="button" class="px-4 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-900 text-white">
+          結合して今すぐダウンロード
+        </button>
+        <button id="btnMergeAddToWorkspace" type="button" class="px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm">
+          結合してリストに追加（そのまま右パネルでリネーム）
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       モーダル3：範囲指定PDF分割モーダル（方式B）
+       ========================================================================= -->
+  <div id="modalRangeSplit" class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-[1px] z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+        <h2 class="text-base font-bold text-slate-800">✂ ページ範囲を指定して分割</h2>
+        <button type="button" data-close-modal="modalRangeSplit" class="w-8 h-8 rounded-lg hover:bg-slate-200 text-slate-500 font-bold">✕</button>
+      </div>
+      <div class="p-5 space-y-3 select-text">
+        <p class="text-xs text-slate-600 leading-relaxed">
+          対象PDF（全 <strong id="rangeSplitMaxPage">1</strong> ページ）を、カンマ区切りで指定したページ範囲ごとに分割して左の作業リストへ展開します。
+        </p>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">分割ページ範囲の指定</label>
+          <input id="inputRangeSpec" type="text" placeholder="例: 1-2, 3, 4-6" class="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500">
+          <p class="text-[11px] text-slate-500 mt-1">例：「<code>1-2, 3, 4-5</code>」と入力すると3つのPDFファイルに分割されます。</p>
+        </div>
+      </div>
+      <div class="px-5 py-3 border-t border-slate-200 bg-slate-50 flex justify-end gap-2">
+        <button type="button" data-close-modal="modalRangeSplit" class="px-4 py-1.5 rounded-lg text-xs font-semibold bg-white border border-slate-300">キャンセル</button>
+        <button id="btnExecuteRangeSplit" type="button" class="px-4 py-1.5 rounded-lg text-xs font-bold bg-amber-600 hover:bg-amber-700 text-white">分割してリストに展開</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       モーダル4：書類種別の追加・整理モーダル
+       ========================================================================= -->
+  <div id="modalDocTypes" class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-[1px] z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[85vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+        <h2 class="text-base font-bold text-slate-800">書類種別の追加・カテゴリ整理</h2>
+        <button type="button" data-close-modal="modalDocTypes" class="w-8 h-8 rounded-lg hover:bg-slate-200 text-slate-500 font-bold">✕</button>
+      </div>
+
+      <div class="p-5 overflow-y-auto space-y-4 flex-1">
+        <!-- 新規追加フォーム -->
+        <div class="bg-blue-50/60 border border-blue-200 rounded-xl p-3 space-y-2">
+          <label class="block text-xs font-bold text-blue-950">新しい書類種別を登録</label>
+          <div class="flex flex-wrap gap-2">
+            <select id="newDocTypeCategory" class="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg">
+              <option value="年末調整">年末調整</option>
+              <option value="入退社・社保">入退社・社保</option>
+              <option value="カスタム">カスタム</option>
+            </select>
+            <input id="newDocTypeName" type="text" placeholder="種別名を入力（例: 給与振込口座届）" class="flex-1 min-w-[180px] px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg">
+            <label class="inline-flex items-center gap-1 text-xs font-semibold text-amber-800 cursor-pointer">
+              <input id="newDocTypePinned" type="checkbox" checked class="w-3.5 h-3.5 rounded text-amber-500">
+              <span>★よく使う</span>
+            </label>
+            <button id="btnAddDocTypeItem" type="button" class="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white">追加</button>
+          </div>
+        </div>
+
+        <!-- 登録済み種別リスト -->
+        <div id="docTypesManageList" class="space-y-1.5 max-h-72 overflow-y-auto">
+          <!-- JS描画 -->
+        </div>
+      </div>
+
+      <div class="px-5 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-between">
+        <button id="btnResetDocTypesDefault" type="button" class="text-xs font-semibold text-slate-500 hover:text-rose-600">初期デフォルトに戻す</button>
+        <button type="button" data-close-modal="modalDocTypes" class="px-5 py-1.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white">閉じる</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       モーダル5：命名ルール設定モーダル（氏名半角スペース処理・パーツ順序）
+       ========================================================================= -->
+  <div id="modalRules" class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-[1px] z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[88vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+        <h2 class="text-base font-bold text-slate-800">⚙ 命名ルール設定</h2>
+        <button type="button" data-close-modal="modalRules" class="w-8 h-8 rounded-lg hover:bg-slate-200 text-slate-500 font-bold">✕</button>
+      </div>
+
+      <div class="p-5 overflow-y-auto space-y-4 flex-1">
+        <!-- 氏名のスペース処理（重要要件：初期値＝半角スペースを残す） -->
+        <div class="space-y-1.5">
+          <label class="block text-xs font-bold text-slate-800">氏名のスペース処理（例：「山田 太郎」）</label>
+          <select id="selNameSpaceMode" class="w-full px-3 py-2 text-xs font-semibold bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <option value="keep_half">半角スペースを残す（全角スペース「　」も半角「 」に自動統一）【標準】</option>
+            <option value="keep_raw">入力されたスペースをそのまま残す</option>
+            <option value="remove_all">スペースをすべて詰める（例：山田太郎）</option>
+          </select>
+        </div>
+
+        <!-- パーツ順序とON/OFF -->
+        <div class="space-y-1.5">
+          <label class="block text-xs font-bold text-slate-800">ファイル名に含める項目と並び順</label>
+          <div id="rulesPartsContainer" class="space-y-1.5">
+            <!-- JS描画 -->
+          </div>
+        </div>
+
+        <!-- 区切り文字 -->
+        <div class="space-y-1.5">
+          <label class="block text-xs font-bold text-slate-800">項目間の区切り文字</label>
+          <div id="sepBtnGroup" class="grid grid-cols-4 gap-2">
+            <button type="button" data-sep="_" class="rule-sep-btn py-1.5 rounded-lg text-xs font-bold border border-slate-300">_ (アンダーバー)</button>
+            <button type="button" data-sep="-" class="rule-sep-btn py-1.5 rounded-lg text-xs font-bold border border-slate-300">- (ハイフン)</button>
+            <button type="button" data-sep=" " class="rule-sep-btn py-1.5 rounded-lg text-xs font-bold border border-slate-300">半角スペース</button>
+            <button type="button" data-sep="" class="rule-sep-btn py-1.5 rounded-lg text-xs font-bold border border-slate-300">区切りなし</button>
+          </div>
+          <p class="text-[11px] text-slate-500">※ OSの制約上、ファイル名に「/（スラッシュ）」は使用できないため安全な区切り文字を使用します。</p>
+        </div>
+
+        <!-- 重複時の連番ルール -->
+        <label class="flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer pt-1">
+          <input id="chkRuleAutoDedupe" type="checkbox" checked class="w-4 h-4 rounded text-blue-600">
+          <span>同じファイル名が存在する場合、自動で末尾に「 (2)」「 (3)」を付与して上書きを防止する</span>
+        </label>
+      </div>
+
+      <div class="px-5 py-3 border-t border-slate-200 bg-slate-50 flex justify-end">
+        <button type="button" data-close-modal="modalRules" class="px-5 py-1.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white">設定を保存して閉じる</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       モーダル6：一括保存・書き出しメニューモーダル
+       ========================================================================= -->
+  <div id="modalSaveExport" class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-[1px] z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+        <h2 class="text-base font-bold text-slate-800">💾 処理済みファイルの一括保存・出力</h2>
+        <button type="button" data-close-modal="modalSaveExport" class="w-8 h-8 rounded-lg hover:bg-slate-200 text-slate-500 font-bold">✕</button>
+      </div>
+      <div class="p-5 space-y-3">
+        <p class="text-xs text-slate-600">
+          確定済みのファイル（現在 <strong id="exportModalDoneCount" class="text-emerald-700">0</strong> 件）を保存します。
+        </p>
+
+        <button id="btnExportToDirectory" type="button" class="w-full p-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-left flex items-center justify-between shadow-sm transition">
+          <div>
+            <div class="text-xs font-bold">📁 保存先フォルダを指定して一括書き出し（推奨）</div>
+            <div class="text-[11px] text-emerald-100 mt-0.5">Chrome / Edge 対応：指定フォルダへ新ファイル名で直接出力</div>
+          </div>
+          <span class="text-lg">→</span>
+        </button>
+
+        <button id="btnExportSequentialDownload" type="button" class="w-full p-3.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-left flex items-center justify-between shadow-sm transition">
+          <div>
+            <div class="text-xs font-bold">⬇ ブラウザから連続ダウンロード保存</div>
+            <div class="text-[11px] text-slate-300 mt-0.5">すべてのブラウザで動作（ダウンロードフォルダへ保存）</div>
+          </div>
+          <span class="text-lg">→</span>
+        </button>
+
+        <button id="btnExportCsvLog" type="button" class="w-full p-3 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-left flex items-center justify-between transition">
+          <div>
+            <div class="text-xs font-bold">📋 リネーム対応表（CSVログ）を出力</div>
+            <div class="text-[11px] text-slate-500">変更前後のファイル名・社員番号・書類種別の一覧表</div>
+          </div>
+          <span class="text-sm font-bold">CSV</span>
+        </button>
+      </div>
+      <div class="px-5 py-3 border-t border-slate-200 bg-slate-50 flex justify-end">
+        <button type="button" data-close-modal="modalSaveExport" class="px-4 py-1.5 rounded-lg text-xs font-semibold bg-white border border-slate-300">閉じる</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       モーダル7：使い方＆ショートカット一覧
+       ========================================================================= -->
+  <div id="modalHelp" class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-[1px] z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+        <h2 class="text-base font-bold text-slate-800">ショートカットキー＆便利な使い方</h2>
+        <button type="button" data-close-modal="modalHelp" class="w-8 h-8 rounded-lg hover:bg-slate-200 text-slate-500 font-bold">✕</button>
+      </div>
+      <div class="p-5 space-y-3 text-xs text-slate-700">
+        <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-emerald-900">
+          <strong>🔒 セキュリティについて：</strong><br>
+          PDFの分割・結合・回転・Excel解析はすべてブラウザ内メモリのみで実行され、外部通信は一切発生しません。マイナンバーや年末調整書類も安心して処理できます。
+        </div>
+        <table class="w-full border-collapse">
+          <tbody class="divide-y divide-slate-200">
+            <tr><td class="py-2 font-mono font-bold text-slate-900">Ctrl + Enter</td><td class="py-2">現在の名前で確定して次の未処理ファイルへ移動</td></tr>
+            <tr><td class="py-2 font-mono font-bold text-slate-900">Alt + S</td><td class="py-2">社員クイック検索欄にフォーカス移動</td></tr>
+            <tr><td class="py-2 font-mono font-bold text-slate-900">Alt + 1 〜 9</td><td class="py-2">「★よく使う書類種別」をワンタッチ選択</td></tr>
+            <tr><td class="py-2 font-mono font-bold text-slate-900">Alt + ↑ / ↓</td><td class="py-2">前後のファイルへ切り替え</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="px-5 py-3 border-t border-slate-200 bg-slate-50 flex justify-end">
+        <button type="button" data-close-modal="modalHelp" class="px-5 py-1.5 rounded-lg text-xs font-bold bg-blue-600 text-white">閉じる</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       汎用カスタム確認ダイアログ（alert / confirm 不使用）
+       ========================================================================= -->
+  <div id="modalCustomConfirm" class="hidden fixed inset-0 bg-slate-900/60 z-[60] flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-slate-200 bg-slate-50">
+        <h3 id="confirmDialogTitle" class="text-sm font-bold text-slate-800">確認</h3>
+      </div>
+      <div class="p-5">
+        <p id="confirmDialogMsg" class="text-xs text-slate-700 whitespace-pre-line leading-relaxed"></p>
+      </div>
+      <div class="px-5 py-3 border-t border-slate-200 bg-slate-50 flex justify-end gap-2">
+        <button id="btnConfirmDialogCancel" type="button" class="px-4 py-1.5 rounded-lg text-xs font-semibold bg-white border border-slate-300 text-slate-700">キャンセル</button>
+        <button id="btnConfirmDialogOk" type="button" class="px-4 py-1.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- トースト通知エリア -->
+  <div id="toastStack" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-[70] flex flex-col items-center gap-2 pointer-events-none"></div>
+
+  <!-- =========================================================================
+       アプリケーションメインスクリプト
+       ========================================================================= -->
+  <script>
+    (function () {
+      'use strict';
+
+      /* -----------------------------------------------------------------------
+       * 1. ストレージキー ＆ 初期デフォルト定義
+       * ----------------------------------------------------------------------- */
+      const STORAGE_KEYS = {
+        ROSTER: 'local_pdf_tool_roster_v2',
+        DOC_TYPES: 'local_pdf_tool_doctypes_v2',
+        RULES: 'local_pdf_tool_rules_v2'
+      };
+
+      const SAMPLE_ROSTER = [
+        { id: '1001', name: '山田 太郎', kana: 'ヤマダ タロウ' },
+        { id: '1002', name: '佐藤 花子', kana: 'サトウ ハナコ' },
+        { id: '1003', name: '鈴木 一郎', kana: 'スズキ イチロウ' },
+        { id: '1004', name: '高橋 美咲', kana: 'タカハシ ミサキ' },
+        { id: '1005', name: '伊藤 健太', kana: 'イトウ ケンタ' },
+        { id: '1006', name: '渡辺 直美', kana: 'ワタナベ ナオミ' }
+      ];
+
+      const DEFAULT_DOC_TYPES = [
+        // 年末調整（デフォルト）
+        { id: 'dt_1', name: '扶養控除等申告書', category: '年末調整', pinned: true },
+        { id: 'dt_2', name: '基礎・配偶者・特定親族・所得金額調整控除申告書', category: '年末調整', pinned: true },
+        { id: 'dt_3', name: '保険料控除申告書', category: '年末調整', pinned: true },
+        { id: 'dt_4', name: '控除証明書', category: '年末調整', pinned: true },
+        { id: 'dt_5', name: '住宅借入金等特別控除申告書', category: '年末調整', pinned: true },
+        { id: 'dt_6', name: '源泉徴収票', category: '年末調整', pinned: true },
+        // 入退社・社保（デフォルト）
+        { id: 'dt_7', name: '雇用契約書', category: '入退社・社保', pinned: false },
+        { id: 'dt_8', name: '入社手続き書類', category: '入退社・社保', pinned: false },
+        { id: 'dt_9', name: 'マイナンバー届出書', category: '入退社・社保', pinned: false },
+        { id: 'dt_10', name: '被扶養者異動届', category: '入退社・社保', pinned: false },
+        { id: 'dt_11', name: '退職届・離職関係', category: '入退社・社保', pinned: false }
+      ];
+
+      const DEFAULT_RULES = {
+        // 要件：初期値は必ず「半角スペースを残す（全角空白も半角に統一）」
+        nameSpaceMode: 'keep_half', // 'keep_half' | 'keep_raw' | 'remove_all'
+        separator: '_',
+        autoDedupe: true,
+        parts: [
+          { key: 'empId', label: '社員番号', enabled: true },
+          { key: 'empName', label: '氏名', enabled: true },
+          { key: 'docType', label: '書類種別', enabled: true },
+          { key: 'extraNote', label: '年度・補足メモ', enabled: false }
+        ]
+      };
+
+      /* -----------------------------------------------------------------------
+       * 2. アプリケーション状態 (State)
+       * ----------------------------------------------------------------------- */
+      const state = {
+        mode: 'idle', // 'idle' | 'files' | 'directory'
+        dirHandle: null,
+        items: [],
+        /*
+          各itemの構造:
+          {
+            id: string,
+            kind: 'pdf' | 'image',
+            mimeType: string,
+            originalName: string,
+            currentDiskName: string, // directoryモード時の実ファイル名
+            newName: string,
+            status: 'pending' | 'done' | 'split_source' | 'skipped',
+            bytes: Uint8Array,       // 最新バイナリ
+            outputBytes: Uint8Array | null, // 画像→PDF変換確定時などの出力用バイナリ
+            blobUrl: string,
+            pageCount: number,
+            checked: boolean,
+            handle: FileSystemFileHandle | null,
+            meta: { empId, empName, docType, extraNote } | null
+          }
+        */
+        selectedId: null,
+        filter: 'all', // 'all' | 'pending' | 'done'
+        imgZoom: 1,
+
+        // 永続データ
+        roster: [],
+        docTypes: [],
+        rules: null,
+
+        // 右パネル入力フォーム
+        activeCategory: '年末調整',
+        docFilterText: '',
+        keepEmployee: false,
+        convertSingleImageToPdf: true,
+        form: {
+          empId: '',
+          empName: '',
+          docType: '',
+          extraNote: ''
+        },
+
+        // インクリメンタル検索状態
+        searchMatches: [],
+        searchHighlightIdx: -1,
+
+        // Excel/CSVインポート用一時2次元配列
+        parsedSheetRows: [],
+
+        // 結合モーダル用一時配列
+        mergeQueue: [] // { tempId, name, kind, mimeType, bytes, pageCount, rotation: 0, sourceItemId }
+      };
+
+      /* -----------------------------------------------------------------------
+       * 3. 汎用ユーティリティ（ID生成・文字列変換・トースト・確認モーダル）
+       * ----------------------------------------------------------------------- */
+      function uid(prefix = 'id') {
+        return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+      }
+
+      /** ひらがな→カタカナ正規化（フリガナ検索しやすくする） */
+      function toKatakana(str) {
+        return String(str || '').replace(/[\u3041-\u3096]/g, (ch) =>
+          String.fromCharCode(ch.charCodeAt(0) + 0x60)
+        );
+      }
+
+      /** 氏名のスペース処理（半角スペース維持を標準とする） */
+      function formatEmployeeName(rawName) {
+        const s = String(rawName || '').trim();
+        if (!s) return '';
+        const mode = state.rules ? state.rules.nameSpaceMode : 'keep_half';
+        if (mode === 'keep_half') {
+          // 全角スペースや連続スペースを単一の半角スペースに正規化して残す
+          return s.replace(/[\u3000\s]+/g, ' ');
+        } else if (mode === 'remove_all') {
+          return s.replace(/[\u3000\s]+/g, '');
+        }
+        return s; // keep_raw
+      }
+
+      /** OSのファイル名禁止文字をサニタイズ */
+      function sanitizeFileSegment(str) {
+        const raw = String(str || '');
+        const illegalRe = /[\\/:*?"<>|\x00-\x1f]/g;
+        const hadIllegal = illegalRe.test(raw);
+        const cleaned = raw.replace(illegalRe, '_').trim();
+        return { cleaned, hadIllegal };
+      }
+
+      /** トースト通知 */
+      function showToast(msg, type = 'info') {
+        const stack = document.getElementById('toastStack');
+        const div = document.createElement('div');
+        const bgClass =
+          type === 'success' ? 'bg-emerald-700' :
+          type === 'warning' ? 'bg-amber-700' :
+          type === 'error' ? 'bg-rose-700' : 'bg-slate-800';
+        div.className = `${bgClass} text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-lg transition-all duration-200`;
+        div.textContent = msg;
+        stack.appendChild(div);
+        setTimeout(() => {
+          div.style.opacity = '0';
+          setTimeout(() => div.remove(), 220);
+        }, 2800);
+      }
+
+      /** カスタム確認モーダル（alert / confirm 完全不使用） */
+      function askConfirm({ title = '確認', message = '', showCancel = true, okLabel = 'OK' }) {
+        return new Promise((resolve) => {
+          const modal = document.getElementById('modalCustomConfirm');
+          document.getElementById('confirmDialogTitle').textContent = title;
+          document.getElementById('confirmDialogMsg').textContent = message;
+          const btnOk = document.getElementById('btnConfirmDialogOk');
+          const btnCancel = document.getElementById('btnConfirmDialogCancel');
+          btnOk.textContent = okLabel;
+          btnCancel.classList.toggle('hidden', !showCancel);
+          modal.classList.remove('hidden');
+
+          const finish = (val) => {
+            modal.classList.add('hidden');
+            btnOk.onclick = null;
+            btnCancel.onclick = null;
+            resolve(val);
+          };
+          btnOk.onclick = () => finish(true);
+          btnCancel.onclick = () => finish(false);
+        });
+      }
+
+      function isPdfLibReady() {
+        return typeof window.PDFLib !== 'undefined' && window.PDFLib.PDFDocument;
+      }
+
+      /* -----------------------------------------------------------------------
+       * 4. localStorage 永続化処理
+       * ----------------------------------------------------------------------- */
+      function loadSavedSettings() {
+        try {
+          const r = localStorage.getItem(STORAGE_KEYS.ROSTER);
+          state.roster = r ? JSON.parse(r) : [...SAMPLE_ROSTER];
+        } catch (_) {
+          state.roster = [...SAMPLE_ROSTER];
+        }
+
+        try {
+          const d = localStorage.getItem(STORAGE_KEYS.DOC_TYPES);
+          state.docTypes = d ? JSON.parse(d) : JSON.parse(JSON.stringify(DEFAULT_DOC_TYPES));
+        } catch (_) {
+          state.docTypes = JSON.parse(JSON.stringify(DEFAULT_DOC_TYPES));
+        }
+
+        try {
+          const rl = localStorage.getItem(STORAGE_KEYS.RULES);
+          if (rl) {
+            const parsed = JSON.parse(rl);
+            state.rules = {
+              ...DEFAULT_RULES,
+              ...parsed,
+              nameSpaceMode: parsed.nameSpaceMode || 'keep_half',
+              parts: Array.isArray(parsed.parts) && parsed.parts.length === DEFAULT_RULES.parts.length
+                ? parsed.parts
+                : JSON.parse(JSON.stringify(DEFAULT_RULES.parts))
+            };
+          } else {
+            state.rules = JSON.parse(JSON.stringify(DEFAULT_RULES));
+          }
+        } catch (_) {
+          state.rules = JSON.parse(JSON.stringify(DEFAULT_RULES));
+        }
+      }
+
+      function saveRoster() {
+        try { localStorage.setItem(STORAGE_KEYS.ROSTER, JSON.stringify(state.roster)); } catch (_) {}
+      }
+      function saveDocTypes() {
+        try { localStorage.setItem(STORAGE_KEYS.DOC_TYPES, JSON.stringify(state.docTypes)); } catch (_) {}
+      }
+      function saveRules() {
+        try { localStorage.setItem(STORAGE_KEYS.RULES, JSON.stringify(state.rules)); } catch (_) {}
+      }
+
+      /* -----------------------------------------------------------------------
+       * 5. PDF / 画像 バイナリ処理ヘルパー（100%ブラウザメモリ内）
+       * ----------------------------------------------------------------------- */
+
+      /** PDFのページ数を取得（pdf-lib未読込時は1を返す堅牢設計） */
+      async function inspectPdfPageCount(uint8Array) {
+        if (!isPdfLibReady()) return 1;
+        try {
+          const doc = await window.PDFLib.PDFDocument.load(uint8Array, { ignoreEncryption: true });
+          return doc.getPageCount();
+        } catch (err) {
+          console.warn('PDFページ数取得エラー:', err);
+          return 1;
+        }
+      }
+
+      /** 画像ファイル（JPG/PNG）またはCanvasで回転・正規化した画像をA4サイズPDFに変換 */
+      async function convertImageBytesToA4Pdf(imgBytes, mimeType, rotationDeg = 0, fitA4 = true) {
+        if (!isPdfLibReady()) throw new Error('PDF生成ライブラリ(pdf-lib)が読み込まれていません。');
+
+        // Canvas経由で回転適用＆PNG/JPEGデータ取得（EXIFや特殊PNG形式も安全に正規化）
+        const normalizedJpegBytes = await renderImageWithRotationToJpeg(imgBytes, mimeType, rotationDeg);
+        const pdfDoc = await window.PDFLib.PDFDocument.create();
+        const embeddedImg = await pdfDoc.embedJpg(normalizedJpegBytes);
+
+        const imgW = embeddedImg.width;
+        const imgH = embeddedImg.height;
+
+        if (fitA4) {
+          // A4サイズ (595.28 x 841.89 pt) - 横長画像でもA4縦または横へ最適フィット
+          const isLandscape = imgW > imgH * 1.15;
+          const pageW = isLandscape ? 841.89 : 595.28;
+          const pageH = isLandscape ? 595.28 : 841.89;
+          const margin = 24;
+          const maxW = pageW - margin * 2;
+          const maxH = pageH - margin * 2;
+          const scale = Math.min(maxW / imgW, maxH / imgH);
+          const drawW = imgW * scale;
+          const drawH = imgH * scale;
+          const page = pdfDoc.addPage([pageW, pageH]);
+          page.drawImage(embeddedImg, {
+            x: (pageW - drawW) / 2,
+            y: (pageH - drawH) / 2,
+            width: drawW,
+            height: drawH
+          });
+        } else {
+          const page = pdfDoc.addPage([imgW, imgH]);
+          page.drawImage(embeddedImg, { x: 0, y: 0, width: imgW, height: imgH });
+        }
+
+        return await pdfDoc.save();
+      }
+
+      /** 画像バイナリをCanvasで指定角度回転し、高品質JPEGのUint8Arrayとして返す */
+      function renderImageWithRotationToJpeg(imgBytes, mimeType, rotationDeg = 0) {
+        return new Promise((resolve, reject) => {
+          const blob = new Blob([imgBytes], { type: mimeType || 'image/jpeg' });
+          const url = URL.createObjectURL(blob);
+          const img = new Image();
+          img.onload = () => {
+            URL.revokeObjectURL(url);
+            const rad = ((rotationDeg % 360) + 360) % 360;
+            const swap = rad === 90 || rad === 270;
+            const canvas = document.createElement('canvas');
+            // 長辺が大きすぎるスマホ写真（4000px超）はA4印刷に十分な2400px上限へ軽量化
+            const maxDim = 2400;
+            let scale = 1;
+            if (Math.max(img.width, img.height) > maxDim) {
+              scale = maxDim / Math.max(img.width, img.height);
+            }
+            const srcW = Math.round(img.width * scale);
+            const srcH = Math.round(img.height * scale);
+
+            canvas.width = swap ? srcH : srcW;
+            canvas.height = swap ? srcW : srcH;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            ctx.translate(canvas.width / 2, canvas.height / 2);
+            ctx.rotate((rad * Math.PI) / 180);
+            ctx.drawImage(img, -srcW / 2, -srcH / 2, srcW, srcH);
+
+            canvas.toBlob(
+              async (outBlob) => {
+                if (!outBlob) return reject(new Error('画像変換に失敗しました'));
+                const buf = await outBlob.arrayBuffer();
+                resolve(new Uint8Array(buf));
+              },
+              'image/jpeg',
+              0.9
+            );
+          };
+          img.onerror = () => {
+            URL.revokeObjectURL(url);
+            reject(new Error('画像のデコードに失敗しました'));
+          };
+          img.src = url;
+        });
+      }
+
+      /** PDFから指定ページインデックス配列(0始まり)を切り出して新しいUint8Arrayを作成 */
+      async function extractPagesFromPdf(srcBytes, zeroBasedPageIndices) {
+        const srcDoc = await window.PDFLib.PDFDocument.load(srcBytes, { ignoreEncryption: true });
+        const newDoc = await window.PDFLib.PDFDocument.create();
+        const copied = await newDoc.copyPages(srcDoc, zeroBasedPageIndices);
+        copied.forEach((p) => newDoc.addPage(p));
+        return await newDoc.save();
+      }
+
+      /** PDFの全ページを右に90度回転して新しいUint8Arrayを返す */
+      async function rotateAllPdfPages90(srcBytes) {
+        const pdfDoc = await window.PDFLib.PDFDocument.load(srcBytes, { ignoreEncryption: true });
+        const { degrees } = window.PDFLib;
+        pdfDoc.getPages().forEach((page) => {
+          const current = page.getRotation().angle || 0;
+          page.setRotation(degrees((current + 90) % 360));
+        });
+        return await pdfDoc.save();
+      }
+
+      /* -----------------------------------------------------------------------
+       * 6. ファイル追加・スキャンフォルダ読込・お試しサンプル生成
+       * ----------------------------------------------------------------------- */
+
+      /** File配列を作業リストに追加 */
+      async function ingestFiles(fileList) {
+        const validFiles = Array.from(fileList).filter((f) => {
+          const lower = f.name.toLowerCase();
+          return (
+            lower.endsWith('.pdf') ||
+            lower.endsWith('.jpg') ||
+            lower.endsWith('.jpeg') ||
+            lower.endsWith('.png')
+          );
+        });
+
+        if (validFiles.length === 0) {
+          showToast('対応ファイル（PDF / JPG / PNG）を選択してください', 'warning');
+          return;
+        }
+
+        if (state.mode === 'directory') {
+          // フォルダ直接モード中に通常ファイル追加した場合は混在防止のためモード切替
+          state.mode = 'files';
+          state.dirHandle = null;
+        } else if (state.mode === 'idle') {
+          state.mode = 'files';
+        }
+
+        validFiles.sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+        const hadSelection = !!state.selectedId;
+
+        for (const file of validFiles) {
+          const buf = await file.arrayBuffer();
+          const bytes = new Uint8Array(buf);
+          const lower = file.name.toLowerCase();
+          const isPdf = lower.endsWith('.pdf') || file.type === 'application/pdf';
+          const mimeType = isPdf ? 'application/pdf' : (file.type || (lower.endsWith('.png') ? 'image/png' : 'image/jpeg'));
+          const pageCount = isPdf ? await inspectPdfPageCount(bytes) : 1;
+          const blobUrl = URL.createObjectURL(new Blob([bytes], { type: mimeType }));
+
+          state.items.push({
+            id: uid('item'),
+            kind: isPdf ? 'pdf' : 'image',
+            mimeType,
+            originalName: file.name,
+            currentDiskName: file.name,
+            newName: '',
+            status: 'pending',
+            bytes,
+            outputBytes: null,
+            blobUrl,
+            pageCount,
+            checked: false,
+            handle: null,
+            meta: null
+          });
+        }
+
+        updateModeBadge();
+        renderFileList();
+        if (!hadSelection && state.items.length > 0) {
+          selectItem(state.items[0].id);
+        }
+        showToast(`${validFiles.length} 件のファイルを読み込みました`, 'success');
+      }
+
+      /** File System Access API でスキャンフォルダを直接開く */
+      async function openScanDirectory() {
+        if (typeof window.showDirectoryPicker !== 'function') {
+          await askConfirm({
+            title: 'ブラウザ非対応機能',
+            message: '「スキャンフォルダを直接開く」機能は Chrome または Edge でご利用いただけます。\nその他のブラウザでは「ファイル追加（ドラッグ＆ドロップ）」をご利用ください。',
+            showCancel: false
+          });
+          return;
+        }
+
+        try {
+          const dirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+          const entries = [];
+          for await (const entry of dirHandle.values()) {
+            if (entry.kind !== 'file') continue;
+            const lower = entry.name.toLowerCase();
+            if (lower.endsWith('.pdf') || lower.endsWith('.jpg') || lower.endsWith('.jpeg') || lower.endsWith('.png')) {
+              const file = await entry.getFile();
+              entries.push({ entry, file });
+            }
+          }
+
+          if (entries.length === 0) {
+            showToast('選択したフォルダ内にPDF・画像ファイルがありません', 'warning');
+            return;
+          }
+
+          entries.sort((a, b) => a.file.name.localeCompare(b.file.name, 'ja'));
+          revokeAllBlobUrls();
+          state.items = [];
+          state.mode = 'directory';
+          state.dirHandle = dirHandle;
+
+          for (const { entry, file } of entries) {
+            const bytes = new Uint8Array(await file.arrayBuffer());
+            const lower = file.name.toLowerCase();
+            const isPdf = lower.endsWith('.pdf');
+            const mimeType = isPdf ? 'application/pdf' : (lower.endsWith('.png') ? 'image/png' : 'image/jpeg');
+            const pageCount = isPdf ? await inspectPdfPageCount(bytes) : 1;
+            const blobUrl = URL.createObjectURL(new Blob([bytes], { type: mimeType }));
+
+            state.items.push({
+              id: uid('item'),
+              kind: isPdf ? 'pdf' : 'image',
+              mimeType,
+              originalName: file.name,
+              currentDiskName: file.name,
+              newName: '',
+              status: 'pending',
+              bytes,
+              outputBytes: null,
+              blobUrl,
+              pageCount,
+              checked: false,
+              handle: entry,
+              meta: null
+            });
+          }
+
+          updateModeBadge();
+          renderFileList();
+          if (state.items.length > 0) selectItem(state.items[0].id);
+          showToast(`スキャンフォルダから ${state.items.length} 件を読み込みました`, 'success');
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+          await askConfirm({
+            title: 'フォルダ直接アクセスが制限されています',
+            message: 'プレビュー枠内などの制限環境ではフォルダへの直接アクセスがブロックされる場合があります。\n\n・そのまま試す場合は「ファイル追加（ドラッグ＆ドロップ）」または「お試し用サンプルPDF生成」をご利用ください。\n・フォルダ直接リネームを使う場合は、このHTMLをPCに保存してChrome/Edgeで開いてください。',
+            showCancel: false
+          });
+        }
+      }
+
+      /** すぐに分割・リネーム・結合を試せるサンプルPDF生成機能 */
+      async function generateSamplePdfsForTest() {
+        if (!isPdfLibReady()) {
+          showToast('オフライン環境のためサンプルPDF生成ライブラリが未読込です', 'warning');
+          return;
+        }
+
+        // Canvasで日本語テキスト入りの模擬スキャン帳票ページを描画してPDF化する
+        const makeMockScanPageJpeg = (title, empText, pageNote, accentHex) => {
+          const canvas = document.createElement('canvas');
+          canvas.width = 794;
+          canvas.height = 1123;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+          // 枠線とヘッダー帯
+          ctx.strokeStyle = '#94a3b8';
+          ctx.lineWidth = 3;
+          ctx.strokeRect(40, 40, canvas.width - 80, canvas.height - 80);
+
+          ctx.fillStyle = accentHex;
+          ctx.fillRect(65, 70, canvas.width - 130, 74);
+
+          ctx.fillStyle = '#ffffff';
+          ctx.font = 'bold 28px sans-serif';
+          ctx.fillText(title, 90, 118);
+
+          ctx.fillStyle = '#0f172a';
+          ctx.font = 'bold 26px sans-serif';
+          ctx.fillText('提出者：' + empText, 80, 210);
+
+          ctx.fillStyle = '#475569';
+          ctx.font = '20px sans-serif';
+          ctx.fillText(pageNote, 80, 260);
+          ctx.fillText('スキャン日時: 2026/11/27 10:15 (テスト用ローカル生成データ)', 80, 305);
+
+          // 模擬記入欄罫線
+          ctx.strokeStyle = '#cbd5e1';
+          ctx.lineWidth = 2;
+          for (let y = 360; y <= 920; y += 80) {
+            ctx.strokeRect(80, y, canvas.width - 160, 60);
+          }
+
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+          const binStr = atob(dataUrl.split(',')[1]);
+          const arr = new Uint8Array(binStr.length);
+          for (let i = 0; i < binStr.length; i++) arr[i] = binStr.charCodeAt(i);
+          return arr;
+        };
+
+        // 1つ目：3ページ連続スキャン束PDF
+        const bundleDoc = await window.PDFLib.PDFDocument.create();
+        const pagesSpec = [
+          ['令和8年分 扶養控除等（異動）申告書', '1001  山田 太郎', '【連続スキャン束 1/3ページ目】先頭から1P切り出しテスト用', '#1e40af'],
+          ['令和8年分 保険料控除申告書', '1001  山田 太郎', '【連続スキャン束 2/3ページ目】同じ社員の2枚目テスト用', '#047857'],
+          ['令和8年分 扶養控除等（異動）申告書', '1002  佐藤 花子', '【連続スキャン束 3/3ページ目】別の社員の書類テスト用', '#b45309']
+        ];
+        for (const [t, e, n, c] of pagesSpec) {
+          const jpg = await bundleDoc.embedJpg(makeMockScanPageJpeg(t, e, n, c));
+          const p = bundleDoc.addPage([595.28, 841.89]);
+          p.drawImage(jpg, { x: 0, y: 0, width: 595.28, height: 841.89 });
+        }
+        const bundleBytes = await bundleDoc.save();
+
+        // 2つ目：単票スキャンPDF
+        const singleDoc = await window.PDFLib.PDFDocument.create();
+        const singleJpg = await singleDoc.embedJpg(
+          makeMockScanPageJpeg('生命保険料控除証明書（単票）', '1002  佐藤 花子', '【単票PDF】リネーム＆結合テスト用', '#4f46e5')
+        );
+        const sp = singleDoc.addPage([595.28, 841.89]);
+        sp.drawImage(singleJpg, { x: 0, y: 0, width: 595.28, height: 841.89 });
+        const singleBytes = await singleDoc.save();
+
+        state.mode = 'files';
+        const item1 = {
+          id: uid('item'),
+          kind: 'pdf',
+          mimeType: 'application/pdf',
+          originalName: '20261127_101501_連続スキャン束.pdf',
+          currentDiskName: '20261127_101501_連続スキャン束.pdf',
+          newName: '',
+          status: 'pending',
+          bytes: bundleBytes,
+          outputBytes: null,
+          blobUrl: URL.createObjectURL(new Blob([bundleBytes], { type: 'application/pdf' })),
+          pageCount: 3,
+          checked: false,
+          handle: null,
+          meta: null
+        };
+        const item2 = {
+          id: uid('item'),
+          kind: 'pdf',
+          mimeType: 'application/pdf',
+          originalName: '20261127_101622_スキャン単票.pdf',
+          currentDiskName: '20261127_101622_スキャン単票.pdf',
+          newName: '',
+          status: 'pending',
+          bytes: singleBytes,
+          outputBytes: null,
+          blobUrl: URL.createObjectURL(new Blob([singleBytes], { type: 'application/pdf' })),
+          pageCount: 1,
+          checked: false,
+          handle: null,
+          meta: null
+        };
+
+        state.items.push(item1, item2);
+        updateModeBadge();
+        renderFileList();
+        selectItem(item1.id);
+        showToast('お試し用の3ページ連続PDFと単票PDFを生成しました！', 'success');
+      }
+
+      function revokeAllBlobUrls() {
+        state.items.forEach((it) => {
+          if (it.blobUrl) {
+            try { URL.revokeObjectURL(it.blobUrl); } catch (_) {}
+          }
+        });
+      }
+
+      /* -----------------------------------------------------------------------
+       * 7. 新ファイル名生成 ＆ 確定・切り出し分割・回転ロジック
+       * ----------------------------------------------------------------------- */
+
+      function getSelectedItem() {
+        return state.items.find((i) => i.id === state.selectedId) || null;
+      }
+
+      /** 現在のフォームと命名ルールから新ファイル名を計算 */
+      function buildTargetFilename(excludeItemId) {
+        const selected = getSelectedItem();
+        let ext = '.pdf';
+        if (selected && selected.kind === 'image' && !state.convertSingleImageToPdf) {
+          const m = selected.originalName.match(/\.(jpe?g|png)$/i);
+          ext = m ? m[0].toLowerCase() : '.jpg';
+        }
+
+        let hadIllegal = false;
+        const segments = [];
+
+        for (const part of state.rules.parts) {
+          if (!part.enabled) continue;
+          let val = '';
+          if (part.key === 'empId') val = state.form.empId.trim();
+          else if (part.key === 'empName') val = formatEmployeeName(state.form.empName);
+          else if (part.key === 'docType') val = state.form.docType.trim();
+          else if (part.key === 'extraNote') val = state.form.extraNote.trim();
+
+          if (val) {
+            const { cleaned, hadIllegal: ill } = sanitizeFileSegment(val);
+            if (ill) hadIllegal = true;
+            if (cleaned) segments.push(cleaned);
+          }
+        }
+
+        if (segments.length === 0) {
+          return { base: '', dedupePart: '', ext, fullName: '', hadIllegal };
+        }
+
+        const base = segments.join(state.rules.separator);
+        let dedupePart = '';
+        let fullName = base + ext;
+
+        if (state.rules.autoDedupe) {
+          const used = new Set();
+          state.items.forEach((it) => {
+            if (it.id === excludeItemId) return;
+            if (it.status === 'done' && it.newName) used.add(it.newName.toLowerCase());
+            else if (it.currentDiskName && state.mode === 'directory') used.add(it.currentDiskName.toLowerCase());
+          });
+
+          if (used.has(fullName.toLowerCase())) {
+            let n = 2;
+            while (used.has(`${base} (${n})${ext}`.toLowerCase())) n++;
+            dedupePart = ` (${n})`;
+            fullName = `${base}${dedupePart}${ext}`;
+          }
+        }
+
+        return { base, dedupePart, ext, fullName, hadIllegal };
+      }
+
+      function updateFilenamePreviewUI() {
+        const box = document.getElementById('realtimeFilenameBox');
+        const lenInfo = document.getElementById('filenameLengthInfo');
+        const warn = document.getElementById('illegalCharNotice');
+        const btnConfirm = document.getElementById('btnConfirmRename');
+        const btnSlice = document.getElementById('btnSliceAndRename');
+
+        const selected = getSelectedItem();
+        if (!selected) {
+          box.innerHTML = '<span class="text-slate-400 font-normal text-xs">ファイルを選択してください</span>';
+          lenInfo.textContent = '';
+          warn.classList.add('hidden');
+          btnConfirm.disabled = true;
+          if (btnSlice) btnSlice.disabled = true;
+          return;
+        }
+
+        const { base, dedupePart, ext, fullName, hadIllegal } = buildTargetFilename(selected.id);
+        warn.classList.toggle('hidden', !hadIllegal);
+
+        if (!base) {
+          box.innerHTML = '<span class="text-slate-400 font-normal text-xs">社員情報や書類種別を選択してください</span>';
+          lenInfo.textContent = '';
+          btnConfirm.disabled = true;
+          if (btnSlice) btnSlice.disabled = true;
+        } else {
+          box.textContent = '';
+          const sBase = document.createElement('span');
+          sBase.textContent = base;
+          box.appendChild(sBase);
+
+          if (dedupePart) {
+            const sDup = document.createElement('span');
+            sDup.className = 'text-blue-600';
+            sDup.textContent = dedupePart;
+            box.appendChild(sDup);
+          }
+
+          const sExt = document.createElement('span');
+          sExt.className = 'text-slate-400 font-normal';
+          sExt.textContent = ext;
+          box.appendChild(sExt);
+
+          lenInfo.textContent = `${fullName.length}文字`;
+          btnConfirm.disabled = false;
+          if (btnSlice) btnSlice.disabled = false;
+        }
+      }
+
+      /** Directoryモード時：新規または既存ファイルをフォルダへ直接書き込む */
+      async function writeOrRenameInDirectory(item, targetName, finalBytes) {
+        if (!state.dirHandle) return;
+        const isFormatChanged = item.kind === 'image' && targetName.toLowerCase().endsWith('.pdf');
+
+        // バイナリ変更なし＆ネイティブmove対応時は高速move
+        if (!isFormatChanged && !item._binaryModified && item.handle && typeof item.handle.move === 'function') {
+          if (item.currentDiskName !== targetName) {
+            await item.handle.move(targetName);
+            item.currentDiskName = targetName;
+          }
+          return;
+        }
+
+        // 新規ファイル書き出し＋旧ファイル削除（回転や画像PDF化を行った場合も確実反映）
+        const newHandle = await state.dirHandle.getFileHandle(targetName, { create: true });
+        const writable = await newHandle.createWritable();
+        await writable.write(finalBytes);
+        await writable.close();
+
+        if (item.handle && item.currentDiskName && item.currentDiskName !== targetName) {
+          try { await state.dirHandle.removeEntry(item.currentDiskName); } catch (_) {}
+        }
+        item.handle = newHandle;
+        item.currentDiskName = targetName;
+      }
+
+      /** 現在のアイテムをリネーム確定して次へ進む */
+      async function confirmCurrentItem() {
+        const item = getSelectedItem();
+        if (!item) return;
+
+        const { base, fullName } = buildTargetFilename(item.id);
+        if (!base) {
+          showToast('ファイル名を入力・選択してください', 'warning');
+          return;
+        }
+
+        try {
+          let finalBytes = item.bytes;
+          if (item.kind === 'image' && state.convertSingleImageToPdf) {
+            finalBytes = await convertImageBytesToA4Pdf(item.bytes, item.mimeType, 0, true);
+            item.outputBytes = finalBytes;
+          } else {
+            item.outputBytes = null;
+          }
+
+          if (state.mode === 'directory') {
+            await writeOrRenameInDirectory(item, fullName, finalBytes);
+          }
+
+          item.newName = fullName;
+          item.status = 'done';
+          item.meta = { ...state.form };
+
+          showToast(`確定: ${fullName}`, 'success');
+          prepareFormAfterConfirm();
+          advanceToNextPending(item.id);
+        } catch (err) {
+          console.error(err);
+          await askConfirm({
+            title: '処理エラー',
+            message: `ファイルの確定処理中にエラーが発生しました。\n${err.message}`,
+            showCancel: false
+          });
+        }
+      }
+
+      /**
+       * ★方式A（イチオシ）：複数ページPDFの先頭からNページを切り出して即リネーム確定し、
+       * 元のPDFを残りのページ（N+1以降）だけに自動更新してそのまま連続作業できるようにする！
+       */
+      async function sliceHeadPagesAndConfirm() {
+        const item = getSelectedItem();
+        if (!item || item.kind !== 'pdf') return;
+        if (!isPdfLibReady()) {
+          showToast('PDF分割ライブラリ(pdf-lib)が読み込まれていません', 'error');
+          return;
+        }
+
+        const nInput = document.getElementById('inputSplitHeadCount');
+        const sliceCount = Math.max(1, parseInt(nInput.value, 10) || 1);
+
+        if (sliceCount >= item.pageCount) {
+          // 全ページ分を指定した場合はそのまま通常確定を実行
+          await confirmCurrentItem();
+          return;
+        }
+
+        const { base, fullName } = buildTargetFilename(null);
+        if (!base) {
+          showToast('先に右側で社員情報や書類種別を選択してください', 'warning');
+          return;
+        }
+
+        try {
+          const headIndices = Array.from({ length: sliceCount }, (_, i) => i);
+          const remainIndices = Array.from({ length: item.pageCount - sliceCount }, (_, i) => i + sliceCount);
+
+          const slicedBytes = await extractPagesFromPdf(item.bytes, headIndices);
+          const remainBytes = await extractPagesFromPdf(item.bytes, remainIndices);
+
+          // フォルダ直接モードなら切り出したPDFもその場でフォルダへ保存
+          let newFileHandle = null;
+          if (state.mode === 'directory' && state.dirHandle) {
+            newFileHandle = await state.dirHandle.getFileHandle(fullName, { create: true });
+            const w = await newFileHandle.createWritable();
+            await w.write(slicedBytes);
+            await w.close();
+          }
+
+          // 切り出した完了アイテムを現在のアイテムの直前に挿入
+          const doneItem = {
+            id: uid('sliced'),
+            kind: 'pdf',
+            mimeType: 'application/pdf',
+            originalName: `${item.originalName} (先頭${sliceCount}P切出)`,
+            currentDiskName: fullName,
+            newName: fullName,
+            status: 'done',
+            bytes: slicedBytes,
+            outputBytes: null,
+            blobUrl: URL.createObjectURL(new Blob([slicedBytes], { type: 'application/pdf' })),
+            pageCount: sliceCount,
+            checked: false,
+            handle: newFileHandle,
+            meta: { ...state.form }
+          };
+
+          const curIdx = state.items.findIndex((i) => i.id === item.id);
+          state.items.splice(curIdx, 0, doneItem);
+
+          // 元のPDFを「残りページのみ」にインプレース更新！
+          if (item.blobUrl) URL.revokeObjectURL(item.blobUrl);
+          item.bytes = remainBytes;
+          item._binaryModified = true;
+          item.pageCount = remainIndices.length;
+          item.blobUrl = URL.createObjectURL(new Blob([remainBytes], { type: 'application/pdf' }));
+
+          prepareFormAfterConfirm();
+          renderFileList();
+          selectItem(item.id); // 繰り上がった次の先頭ページを即表示！
+          document.getElementById('inputSplitHeadCount').value = '1';
+
+          showToast(`先頭${sliceCount}Pを「${fullName}」で確定！残り${item.pageCount}Pを表示中`, 'success');
+        } catch (err) {
+          console.error(err);
+          showToast('PDFの切り出し中にエラーが発生しました: ' + err.message, 'error');
+        }
+      }
+
+      /** 方式B-1：全ページを1枚ずつ分割して左リストへ展開 */
+      async function splitAllPagesToSingleItems() {
+        const item = getSelectedItem();
+        if (!item || item.kind !== 'pdf' || item.pageCount < 2) return;
+        if (!isPdfLibReady()) {
+          showToast('PDF分割ライブラリが読み込まれていません', 'error');
+          return;
+        }
+
+        const ok = await askConfirm({
+          title: '全ページを1枚ずつ分割',
+          message: `「${item.originalName}」（全${item.pageCount}ページ）を、1ページずつの個別PDF（${item.pageCount}件）に分割して左のリストへ展開しますか？`,
+          okLabel: '分割する'
+        });
+        if (!ok) return;
+
+        const ranges = Array.from({ length: item.pageCount }, (_, i) => [i]);
+        await executeSplitRangesIntoWorkspace(item, ranges);
+      }
+
+      /** 方式B-2：範囲指定文字列（例: "1-2, 3, 4-6"）をパースして分割展開 */
+      function parsePageRangesSpec(specStr, maxPage) {
+        const tokens = specStr.split(/[,、]+/).map((s) => s.trim()).filter(Boolean);
+        if (tokens.length === 0) throw new Error('ページ範囲を入力してください（例: 1-2, 3）');
+
+        const result = [];
+        for (const tk of tokens) {
+          const m = tk.match(/^(\d+)\s*-\s*(\d+)$/);
+          if (m) {
+            const start = parseInt(m[1], 10);
+            const end = parseInt(m[2], 10);
+            if (start < 1 || end > maxPage || start > end) {
+              throw new Error(`範囲「${tk}」が無効です（1〜${maxPage}の範囲で指定してください）`);
+            }
+            const arr = [];
+            for (let p = start; p <= end; p++) arr.push(p - 1);
+            result.push(arr);
+          } else if (/^\d+$/.test(tk)) {
+            const p = parseInt(tk, 10);
+            if (p < 1 || p > maxPage) {
+              throw new Error(`ページ番号「${p}」が範囲外です（最大${maxPage}ページ）`);
+            }
+            result.push([p - 1]);
+          } else {
+            throw new Error(`書式「${tk}」を認識できません（例: 1-2, 3, 4-6）`);
+          }
+        }
+        return result;
+      }
+
+      async function executeSplitRangesIntoWorkspace(sourceItem, zeroBasedRanges) {
+        try {
+          const baseOrig = sourceItem.originalName.replace(/\.pdf$/i, '');
+          const createdItems = [];
+
+          for (let i = 0; i < zeroBasedRanges.length; i++) {
+            const indices = zeroBasedRanges[i];
+            const subBytes = await extractPagesFromPdf(sourceItem.bytes, indices);
+            const labelRange = indices.length === 1
+              ? `P${indices[0] + 1}`
+              : `P${indices[0] + 1}-${indices[indices.length - 1] + 1}`;
+            const subName = `${baseOrig}_${labelRange}.pdf`;
+
+            createdItems.push({
+              id: uid('split'),
+              kind: 'pdf',
+              mimeType: 'application/pdf',
+              originalName: subName,
+              currentDiskName: subName,
+              newName: '',
+              status: 'pending',
+              bytes: subBytes,
+              outputBytes: null,
+              blobUrl: URL.createObjectURL(new Blob([subBytes], { type: 'application/pdf' })),
+              pageCount: indices.length,
+              checked: false,
+              handle: null,
+              meta: null
+            });
+          }
+
+          sourceItem.status = 'split_source';
+          const idx = state.items.findIndex((it) => it.id === sourceItem.id);
+          state.items.splice(idx + 1, 0, ...createdItems);
+
+          renderFileList();
+          if (createdItems.length > 0) selectItem(createdItems[0].id);
+          showToast(`${createdItems.length} 件のPDFに分割して展開しました`, 'success');
+        } catch (err) {
+          showToast('分割エラー: ' + err.message, 'error');
+        }
+      }
+
+      /** 現在選択中のPDF全ページまたは画像を右に90度回転 */
+      async function rotateSelectedItem90() {
+        const item = getSelectedItem();
+        if (!item) return;
+
+        try {
+          if (item.kind === 'pdf') {
+            if (!isPdfLibReady()) {
+              showToast('PDF回転ライブラリが読み込まれていません', 'warning');
+              return;
+            }
+            const rotated = await rotateAllPdfPages90(item.bytes);
+            if (item.blobUrl) URL.revokeObjectURL(item.blobUrl);
+            item.bytes = rotated;
+            item._binaryModified = true;
+            item.blobUrl = URL.createObjectURL(new Blob([rotated], { type: 'application/pdf' }));
+          } else {
+            const rotatedJpg = await renderImageWithRotationToJpeg(item.bytes, item.mimeType, 90);
+            if (item.blobUrl) URL.revokeObjectURL(item.blobUrl);
+            item.bytes = rotatedJpg;
+            item.mimeType = 'image/jpeg';
+            item._binaryModified = true;
+            item.blobUrl = URL.createObjectURL(new Blob([rotatedJpg], { type: 'image/jpeg' }));
+          }
+
+          selectItem(item.id);
+          showToast('右に90度回転しました', 'info');
+        } catch (err) {
+          showToast('回転処理に失敗しました: ' + err.message, 'error');
+        }
+      }
+
+      /** 確定後、ピン留め状態に応じてフォームを整理 */
+      function prepareFormAfterConfirm() {
+        if (!state.keepEmployee) {
+          state.form.empId = '';
+          state.form.empName = '';
+        }
+        state.form.docType = '';
+        state.form.extraNote = '';
+        syncFormInputs();
+        renderDocTypesSection();
+      }
+
+      function advanceToNextPending(fromId) {
+        const idx = state.items.findIndex((i) => i.id === fromId);
+        let next = state.items.slice(idx + 1).find((i) => i.status === 'pending');
+        if (!next) next = state.items.slice(0, idx).find((i) => i.status === 'pending');
+
+        renderFileList();
+        if (next) {
+          selectItem(next.id);
+          if (!state.keepEmployee) {
+            document.getElementById('empSearchInput').focus();
+          }
+        } else {
+          selectItem(fromId);
+          const pendingCount = state.items.filter((i) => i.status === 'pending').length;
+          if (pendingCount === 0 && state.items.length > 0) {
+            showToast('すべての未処理ファイルの作業が完了しました！', 'success');
+          }
+        }
+      }
+
+      /* -----------------------------------------------------------------------
+       * 8. 複数PDF＋画像 結合モーダル処理
+       * ----------------------------------------------------------------------- */
+      function openMergeModal() {
+        const checkedItems = state.items.filter((i) => i.checked);
+        // チェックされたファイルがあればそれを初期投入、なければ現在選択中アイテムを初期投入
+        const seed = checkedItems.length > 0 ? checkedItems : (getSelectedItem() ? [getSelectedItem()] : []);
+
+        state.mergeQueue = seed.map((it) => ({
+          tempId: uid('mq'),
+          name: it.newName || it.originalName,
+          kind: it.kind,
+          mimeType: it.mimeType,
+          bytes: it.bytes,
+          pageCount: it.pageCount,
+          rotation: 0,
+          sourceItemId: it.id
+        }));
+
+        renderMergeQueueList();
+        document.getElementById('modalMerge').classList.remove('hidden');
+      }
+
+      async function appendExternalFilesToMergeQueue(fileList) {
+        for (const file of Array.from(fileList)) {
+          const lower = file.name.toLowerCase();
+          if (!lower.endsWith('.pdf') && !lower.endsWith('.jpg') && !lower.endsWith('.jpeg') && !lower.endsWith('.png')) continue;
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          const isPdf = lower.endsWith('.pdf');
+          const pageCount = isPdf ? await inspectPdfPageCount(bytes) : 1;
+          state.mergeQueue.push({
+            tempId: uid('mq'),
+            name: file.name,
+            kind: isPdf ? 'pdf' : 'image',
+            mimeType: isPdf ? 'application/pdf' : (lower.endsWith('.png') ? 'image/png' : 'image/jpeg'),
+            bytes,
+            pageCount,
+            rotation: 0,
+            sourceItemId: null
+          });
+        }
+        renderMergeQueueList();
+      }
+
+      function renderMergeQueueList() {
+        const container = document.getElementById('mergeItemsList');
+        container.textContent = '';
+
+        if (state.mergeQueue.length === 0) {
+          const empty = document.createElement('div');
+          empty.className = 'p-6 text-center text-xs text-slate-400 border border-dashed border-slate-300 rounded-xl';
+          empty.textContent = '結合するPDFまたは画像（JPG/PNG）を追加してください';
+          container.appendChild(empty);
+          return;
+        }
+
+        state.mergeQueue.forEach((entry, idx) => {
+          const row = document.createElement('div');
+          row.className = 'flex items-center justify-between gap-2 p-2.5 bg-white border border-slate-200 rounded-xl shadow-sm';
+
+          const left = document.createElement('div');
+          left.className = 'flex items-center gap-2 min-w-0';
+
+          const num = document.createElement('span');
+          num.className = 'w-5 h-5 rounded-full bg-indigo-100 text-indigo-800 text-[11px] font-bold inline-flex items-center justify-center shrink-0';
+          num.textContent = String(idx + 1);
+
+          const typeBadge = document.createElement('span');
+          typeBadge.className = `px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${
+            entry.kind === 'pdf' ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-sky-50 text-sky-700 border border-sky-200'
+          }`;
+          typeBadge.textContent = entry.kind === 'pdf' ? `PDF ${entry.pageCount}P` : '画像';
+
+          const title = document.createElement('span');
+          title.className = 'text-xs font-semibold text-slate-800 truncate';
+          title.textContent = entry.name + (entry.rotation ? ` (${entry.rotation}°回転)` : '');
+
+          left.append(num, typeBadge, title);
+
+          const actions = document.createElement('div');
+          actions.className = 'flex items-center gap-1 shrink-0';
+
+          const btnRot = document.createElement('button');
+          btnRot.type = 'button';
+          btnRot.className = 'px-2 py-1 text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 rounded-md text-slate-700';
+          btnRot.textContent = '↻ 90°';
+          btnRot.onclick = () => {
+            entry.rotation = (entry.rotation + 90) % 360;
+            renderMergeQueueList();
+          };
+
+          const btnUp = document.createElement('button');
+          btnUp.type = 'button';
+          btnUp.disabled = idx === 0;
+          btnUp.className = 'w-6 h-6 text-xs bg-slate-100 hover:bg-slate-200 disabled:opacity-30 rounded-md';
+          btnUp.textContent = '↑';
+          btnUp.onclick = () => {
+            [state.mergeQueue[idx - 1], state.mergeQueue[idx]] = [state.mergeQueue[idx], state.mergeQueue[idx - 1]];
+            renderMergeQueueList();
+          };
+
+          const btnDown = document.createElement('button');
+          btnDown.type = 'button';
+          btnDown.disabled = idx === state.mergeQueue.length - 1;
+          btnDown.className = 'w-6 h-6 text-xs bg-slate-100 hover:bg-slate-200 disabled:opacity-30 rounded-md';
+          btnDown.textContent = '↓';
+          btnDown.onclick = () => {
+            [state.mergeQueue[idx + 1], state.mergeQueue[idx]] = [state.mergeQueue[idx], state.mergeQueue[idx + 1]];
+            renderMergeQueueList();
+          };
+
+          const btnDel = document.createElement('button');
+          btnDel.type = 'button';
+          btnDel.className = 'w-6 h-6 text-xs text-rose-600 hover:bg-rose-50 rounded-md font-bold';
+          btnDel.textContent = '✕';
+          btnDel.onclick = () => {
+            state.mergeQueue.splice(idx, 1);
+            renderMergeQueueList();
+          };
+
+          actions.append(btnRot, btnUp, btnDown, btnDel);
+          row.append(left, actions);
+          container.appendChild(row);
+        });
+      }
+
+      /** 結合PDFのビルド処理 */
+      async function buildMergedPdfBytes() {
+        if (!isPdfLibReady()) throw new Error('PDF結合ライブラリ(pdf-lib)が読み込まれていません');
+        if (state.mergeQueue.length === 0) throw new Error('結合対象のファイルがありません');
+
+        const fitA4 = document.getElementById('chkMergeFitA4').checked;
+        const mergedPdf = await window.PDFLib.PDFDocument.create();
+        const { degrees } = window.PDFLib;
+
+        for (const entry of state.mergeQueue) {
+          if (entry.kind === 'pdf') {
+            const srcDoc = await window.PDFLib.PDFDocument.load(entry.bytes, { ignoreEncryption: true });
+            const copiedPages = await mergedPdf.copyPages(srcDoc, srcDoc.getPageIndices());
+            copiedPages.forEach((p) => {
+              if (entry.rotation) {
+                const cur = p.getRotation().angle || 0;
+                p.setRotation(degrees((cur + entry.rotation) % 360));
+              }
+              mergedPdf.addPage(p);
+            });
+          } else {
+            // 画像を1ページのPDFに変換してコピー追加
+            const singleImgPdfBytes = await convertImageBytesToA4Pdf(entry.bytes, entry.mimeType, entry.rotation, fitA4);
+            const imgDoc = await window.PDFLib.PDFDocument.load(singleImgPdfBytes);
+            const [imgPage] = await mergedPdf.copyPages(imgDoc, [0]);
+            mergedPdf.addPage(imgPage);
+          }
+        }
+
+        return {
+          bytes: await mergedPdf.save(),
+          totalPages: mergedPdf.getPageCount()
+        };
+      }
+
+      async function handleMergeAction(mode /* 'workspace' | 'download' */) {
+        try {
+          const { bytes, totalPages } = await buildMergedPdfBytes();
+          const removeSources = document.getElementById('chkRemoveSourceAfterMerge').checked;
+
+          if (removeSources) {
+            const sourceIds = new Set(state.mergeQueue.map((m) => m.sourceItemId).filter(Boolean));
+            state.items = state.items.filter((it) => {
+              if (sourceIds.has(it.id)) {
+                if (it.blobUrl) URL.revokeObjectURL(it.blobUrl);
+                return false;
+              }
+              return true;
+            });
+          }
+
+          if (mode === 'download') {
+            const { base, fullName } = buildTargetFilename(null);
+            const dlName = base ? fullName : `結合ファイル_${new Date().toISOString().slice(0, 10)}.pdf`;
+            triggerBrowserDownload(bytes, dlName, 'application/pdf');
+            showToast(`結合PDF（${totalPages}ページ）をダウンロードしました`, 'success');
+          } else {
+            if (state.mode === 'idle') state.mode = 'files';
+            const newItem = {
+              id: uid('merged'),
+              kind: 'pdf',
+              mimeType: 'application/pdf',
+              originalName: `結合済みPDF (${state.mergeQueue.length}件結合・${totalPages}P).pdf`,
+              currentDiskName: '',
+              newName: '',
+              status: 'pending',
+              bytes,
+              outputBytes: null,
+              blobUrl: URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })),
+              pageCount: totalPages,
+              checked: false,
+              handle: null,
+              meta: null
+            };
+            state.items.unshift(newItem);
+            state.items.forEach((i) => { i.checked = false; });
+            renderFileList();
+            selectItem(newItem.id);
+            showToast(`結合PDF（${totalPages}ページ）をリスト先頭に追加しました。右パネルで名前を確定できます！`, 'success');
+          }
+
+          document.getElementById('modalMerge').classList.add('hidden');
+        } catch (err) {
+          console.error(err);
+          showToast('結合エラー: ' + err.message, 'error');
+        }
+      }
+
+      /* -----------------------------------------------------------------------
+       * 9. Excel (.xlsx/.xls) ＆ CSV（UTF-8 / Shift_JIS自動判別）名簿パーサー
+       * ----------------------------------------------------------------------- */
+
+      /** オフラインでも動くRFC4180準拠の独自CSV/TSVパーサー */
+      function parseCsvTextToRows(text) {
+        // 1行目にタブが多ければTSV、それ以外はカンマ区切りと判定
+        const firstLine = text.split(/\r?\n/)[0] || '';
+        const delimiter = (firstLine.match(/\t/g) || []).length > (firstLine.match(/,/g) || []).length ? '\t' : ',';
+
+        const rows = [];
+        let row = [];
+        let field = '';
+        let inQuotes = false;
+
+        for (let i = 0; i < text.length; i++) {
+          const ch = text[i];
+          const next = text[i + 1];
+
+          if (inQuotes) {
+            if (ch === '"' && next === '"') {
+              field += '"';
+              i++;
+            } else if (ch === '"') {
+              inQuotes = false;
+            } else {
+              field += ch;
+            }
+          } else {
+            if (ch === '"') {
+              inQuotes = true;
+            } else if (ch === delimiter) {
+              row.push(field);
+              field = '';
+            } else if (ch === '\r' && next === '\n') {
+              row.push(field);
+              rows.push(row);
+              row = [];
+              field = '';
+              i++;
+            } else if (ch === '\n' || ch === '\r') {
+              row.push(field);
+              rows.push(row);
+              row = [];
+              field = '';
+            } else {
+              field += ch;
+            }
+          }
+        }
+        if (field.length > 0 || row.length > 0) {
+          row.push(field);
+          rows.push(row);
+        }
+        return rows.filter((r) => r.some((cell) => String(cell).trim() !== ''));
+      }
+
+      /** UTF-8 / Shift_JIS 自動判別デコード */
+      function decodeArrayBufferAutoCharset(buffer) {
+        const bytes = new Uint8Array(buffer);
+        // UTF-8 BOMチェック
+        if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+          return new TextDecoder('utf-8').decode(bytes.subarray(3));
+        }
+        try {
+          // fatal: true で不正なUTF-8バイト列があれば例外を投げさせ、Shift_JISへフォールバック
+          return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        } catch (_) {
+          return new TextDecoder('shift-jis').decode(bytes);
+        }
+      }
+
+      /** ExcelまたはCSVファイルを読み込んで列マッピングUIを開く */
+      async function handleRosterFileSelected(file) {
+        if (!file) return;
+        const lower = file.name.toLowerCase();
+        const buf = await file.arrayBuffer();
+        let rows = [];
+
+        try {
+          if (lower.endsWith('.xlsx') || lower.endsWith('.xls')) {
+            if (typeof window.XLSX === 'undefined') {
+              await askConfirm({
+                title: 'Excel読込ライブラリ未接続',
+                message: '現在オフライン環境のため .xlsx 解析ライブラリが読み込まれていません。Excelで「CSV形式」として保存するか、セルをコピーして下の貼り付け欄へペーストしてください。',
+                showCancel: false
+              });
+              return;
+            }
+            const wb = window.XLSX.read(buf, { type: 'array' });
+            const firstSheet = wb.Sheets[wb.SheetNames[0]];
+            rows = window.XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: '' });
+            rows = rows.filter((r) => Array.isArray(r) && r.some((c) => String(c).trim() !== ''));
+          } else {
+            const decoded = decodeArrayBufferAutoCharset(buf);
+            rows = parseCsvTextToRows(decoded);
+          }
+
+          if (rows.length === 0) {
+            showToast('ファイル内に有効なデータ行が見つかりませんでした', 'warning');
+            return;
+          }
+
+          state.parsedSheetRows = rows;
+          setupRosterColumnMapperUI(file.name, rows);
+        } catch (err) {
+          console.error(err);
+          showToast('名簿ファイルの解析に失敗しました: ' + err.message, 'error');
+        }
+      }
+
+      function colIndexToLetter(idx) {
+        let s = '';
+        let n = idx;
+        while (n >= 0) {
+          s = String.fromCharCode((n % 26) + 65) + s;
+          n = Math.floor(n / 26) - 1;
+        }
+        return s;
+      }
+
+      /** 読み込んだシートの先頭5行表示と列の自動推測（B列・C列対応含む） */
+      function setupRosterColumnMapperUI(filename, rows) {
+        const box = document.getElementById('rosterColumnMapperBox');
+        const meta = document.getElementById('loadedSheetMeta');
+        const selId = document.getElementById('selColEmpId');
+        const selName = document.getElementById('selColEmpName');
+        const selKana = document.getElementById('selColEmpKana');
+        const selStart = document.getElementById('selStartRow');
+        const table = document.getElementById('rosterPreviewTable');
+
+        const maxCols = Math.max(...rows.slice(0, 10).map((r) => r.length), 1);
+        meta.textContent = `${filename}（全 ${rows.length} 行）`;
+
+        const headerRow = rows[0].map((c) => String(c || '').trim());
+
+        const populateSelect = (sel, allowNone) => {
+          sel.textContent = '';
+          if (allowNone) {
+            const optNone = document.createElement('option');
+            optNone.value = '-1';
+            optNone.textContent = '（指定なし）';
+            sel.appendChild(optNone);
+          }
+          for (let c = 0; c < maxCols; c++) {
+            const opt = document.createElement('option');
+            opt.value = String(c);
+            const sample = headerRow[c] ? ` : ${headerRow[c].slice(0, 12)}` : '';
+            opt.textContent = `${colIndexToLetter(c)}列${sample}`;
+            sel.appendChild(opt);
+          }
+        };
+
+        populateSelect(selId, false);
+        populateSelect(selName, false);
+        populateSelect(selKana, true);
+
+        // 見出しキーワードから列を自動推測、なければ推奨テンプレート（A/B列またはB/C列）を選択
+        let guessId = headerRow.findIndex((h) => /社員番号|従業員番号|職員番号|番号|コード|^id$/i.test(h));
+        let guessName = headerRow.findIndex((h) => /氏名|名前|従業員名|社員名|name/i.test(h));
+        let guessKana = headerRow.findIndex((h) => /フリガナ|ふりがな|カナ|かな|kana/i.test(h));
+
+        const hasHeader = guessId !== -1 || guessName !== -1;
+        selStart.value = hasHeader ? '1' : (rows.length > 1 ? '1' : '0');
+
+        if (guessId === -1) {
+          // B列に値がありA列が空または通番ならB列(1)、2列構成ならA列(0)
+          guessId = maxCols >= 3 && String(rows[0][0] || '').trim() === '' ? 1 : (maxCols >= 3 ? 1 : 0);
+        }
+        if (guessName === -1) {
+          guessName = Math.min(guessId + 1, maxCols - 1);
+        }
+
+        selId.value = String(guessId);
+        selName.value = String(guessName);
+        selKana.value = String(guessKana !== -1 ? guessKana : -1);
+
+        // 先頭5行プレビューテーブル描画
+        table.textContent = '';
+        const thead = document.createElement('thead');
+        const trHead = document.createElement('tr');
+        trHead.className = 'bg-slate-100 border-b border-slate-200';
+        const thRowNum = document.createElement('th');
+        thRowNum.className = 'px-2 py-1 text-slate-500 font-mono';
+        thRowNum.textContent = '行';
+        trHead.appendChild(thRowNum);
+
+        for (let c = 0; c < maxCols; c++) {
+          const th = document.createElement('th');
+          th.className = 'px-2.5 py-1 font-bold text-slate-700';
+          th.textContent = `${colIndexToLetter(c)}列`;
+          trHead.appendChild(th);
+        }
+        thead.appendChild(trHead);
+        table.appendChild(thead);
+
+        const tbody = document.createElement('tbody');
+        rows.slice(0, 5).forEach((r, rIdx) => {
+          const tr = document.createElement('tr');
+          tr.className = 'border-b border-slate-100';
+          const tdNum = document.createElement('td');
+          tdNum.className = 'px-2 py-1 text-slate-400 font-mono bg-slate-50';
+          tdNum.textContent = `${rIdx + 1}`;
+          tr.appendChild(tdNum);
+
+          for (let c = 0; c < maxCols; c++) {
+            const td = document.createElement('td');
+            td.className = 'px-2.5 py-1 text-slate-700 whitespace-nowrap';
+            td.textContent = String(r[c] ?? '');
+            tr.appendChild(td);
+          }
+          tbody.appendChild(tr);
+        });
+        table.appendChild(tbody);
+
+        box.classList.remove('hidden');
+      }
+
+      function importMappedSheetRows() {
+        const colId = parseInt(document.getElementById('selColEmpId').value, 10);
+        const colName = parseInt(document.getElementById('selColEmpName').value, 10);
+        const colKana = parseInt(document.getElementById('selColEmpKana').value, 10);
+        const startRow = parseInt(document.getElementById('selStartRow').value, 10);
+        const replaceAll = document.getElementById('chkReplaceExistingRoster').checked;
+
+        const imported = [];
+        for (let i = startRow; i < state.parsedSheetRows.length; i++) {
+          const r = state.parsedSheetRows[i];
+          const idVal = String(r[colId] ?? '').trim();
+          // 全角スペースは半角スペース1つへ綺麗に整えて取り込む（半角スペース維持）
+          const nameVal = String(r[colName] ?? '').trim().replace(/[\u3000\s]+/g, ' ');
+          const kanaVal = colKana >= 0 ? String(r[colKana] ?? '').trim().replace(/[\u3000\s]+/g, ' ') : '';
+
+          if (!idVal && !nameVal) continue;
+          imported.push({ id: idVal, name: nameVal, kana: kanaVal });
+        }
+
+        if (imported.length === 0) {
+          showToast('取り込める有効な行がありませんでした。列指定を確認してください', 'warning');
+          return;
+        }
+
+        if (replaceAll) {
+          state.roster = imported;
+        } else {
+          const map = new Map(state.roster.map((e) => [e.id + '|' + e.name, e]));
+          imported.forEach((e) => map.set(e.id + '|' + e.name, e));
+          state.roster = Array.from(map.values());
+        }
+
+        saveRoster();
+        renderRosterModalList();
+        updateRosterBadge();
+        document.getElementById('rosterColumnMapperBox').classList.add('hidden');
+        showToast(`${imported.length} 名の社員名簿を取り込みました！`, 'success');
+      }
+
+      /** テキストエリアからの直接貼り付け追加 */
+      function addRosterFromPastedText() {
+        const raw = document.getElementById('rosterPasteTextarea').value;
+        const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+        if (lines.length === 0) {
+          showToast('貼り付けテキストが空です', 'warning');
+          return;
+        }
+
+        let added = 0;
+        for (const line of lines) {
+          // タブまたはカンマ優先で分割（氏名内の半角スペースを壊さないため！）
+          let cols = line.includes('\t')
+            ? line.split('\t')
+            : line.includes(',')
+              ? line.split(',')
+              : line.split(/\s{2,}/);
+
+          if (cols.length === 1 && /^\S+\s+.+$/.test(line)) {
+            const firstSpace = line.indexOf(' ');
+            cols = [line.slice(0, firstSpace), line.slice(firstSpace + 1)];
+          }
+
+          const id = String(cols[0] || '').trim();
+          const name = String(cols[1] || '').trim().replace(/[\u3000\s]+/g, ' ');
+          const kana = String(cols[2] || '').trim().replace(/[\u3000\s]+/g, ' ');
+          if (!id && !name) continue;
+
+          const existingIdx = state.roster.findIndex((r) => r.id && r.id === id);
+          if (existingIdx >= 0) {
+            state.roster[existingIdx] = { id, name, kana: kana || state.roster[existingIdx].kana };
+          } else {
+            state.roster.push({ id, name, kana });
+          }
+          added++;
+        }
+
+        saveRoster();
+        document.getElementById('rosterPasteTextarea').value = '';
+        renderRosterModalList();
+        updateRosterBadge();
+        showToast(`${added} 件の名簿データを反映しました`, 'success');
+      }
+
+      /* -----------------------------------------------------------------------
+       * 10. 一括保存・連続ダウンロード・CSVログ出力
+       * ----------------------------------------------------------------------- */
+      function triggerBrowserDownload(bytes, filename, mimeType) {
+        const blob = new Blob([bytes], { type: mimeType || 'application/octet-stream' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+      }
+
+      async function exportDoneItemsToFolder() {
+        const doneItems = state.items.filter((i) => i.status === 'done' && i.newName);
+        if (doneItems.length === 0) return;
+
+        if (typeof window.showDirectoryPicker !== 'function') {
+          await askConfirm({
+            title: 'フォルダ指定保存はChrome/Edge対応です',
+            message: '現在のブラウザではフォルダ指定書き出しがサポートされていません。「ブラウザから連続ダウンロード保存」をご利用ください。',
+            showCancel: false
+          });
+          return;
+        }
+
+        try {
+          const outDir = await window.showDirectoryPicker({ mode: 'readwrite' });
+          let count = 0;
+          for (const it of doneItems) {
+            const data = it.outputBytes || it.bytes;
+            const fh = await outDir.getFileHandle(it.newName, { create: true });
+            const w = await fh.createWritable();
+            await w.write(data);
+            await w.close();
+            count++;
+          }
+          document.getElementById('modalSaveExport').classList.add('hidden');
+          showToast(`${count} 件のファイルを指定フォルダへ書き出しました！`, 'success');
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+          showToast('フォルダ書き出しに失敗しました（連続ダウンロードをお試しください）', 'error');
+        }
+      }
+
+      async function exportDoneItemsSequentialDownload() {
+        const doneItems = state.items.filter((i) => i.status === 'done' && i.newName);
+        if (doneItems.length === 0) return;
+
+        document.getElementById('modalSaveExport').classList.add('hidden');
+        for (const it of doneItems) {
+          const data = it.outputBytes || it.bytes;
+          const isPdfOut = it.newName.toLowerCase().endsWith('.pdf');
+          triggerBrowserDownload(data, it.newName, isPdfOut ? 'application/pdf' : it.mimeType);
+          await new Promise((r) => setTimeout(r, 240));
+        }
+        showToast(`${doneItems.length} 件の連続ダウンロードを開始しました`, 'success');
+      }
+
+      function exportCsvLogFile() {
+        // Excelで開いたときに数式として実行されないよう、先頭が = + - @ タブ 改行 の値は先頭に ' を付ける（数式インジェクション対策）
+        const esc = (v) => {
+          let s = String(v ?? '');
+          if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+          return `"${s.replace(/"/g, '""')}"`;
+        };
+        const rows = [
+          ['No', '状態', '元ファイル名', '新ファイル名', 'ページ数', '社員番号', '氏名', '書類種別', '補足メモ']
+        ];
+        state.items.forEach((it, idx) => {
+          const st =
+            it.status === 'done' ? '変更済' :
+            it.status === 'split_source' ? '分割元' :
+            it.status === 'skipped' ? 'スキップ' : '未処理';
+          rows.push([
+            idx + 1,
+            st,
+            it.originalName,
+            it.newName || '',
+            it.pageCount,
+            it.meta?.empId || '',
+            it.meta?.empName || '',
+            it.meta?.docType || '',
+            it.meta?.extraNote || ''
+          ]);
+        });
+        const csv = '\uFEFF' + rows.map((r) => r.map(esc).join(',')).join('\r\n');
+        const bytes = new TextEncoder().encode(csv);
+        const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+        triggerBrowserDownload(bytes, `リネーム処理履歴_${stamp}.csv`, 'text/csv;charset=utf-8');
+        showToast('リネーム対応表（CSV）を出力しました', 'success');
+      }
+
+      /* -----------------------------------------------------------------------
+       * 11. UI描画・同期関数群
+       * ----------------------------------------------------------------------- */
+      function updateModeBadge() {
+        const badge = document.getElementById('workModeBadge');
+        if (state.mode === 'directory') {
+          badge.textContent = '📂 スキャンフォルダ直接モード';
+          document.getElementById('btnConfirmMainLabel').textContent = '直接リネーム保存して次へ';
+        } else if (state.mode === 'files') {
+          badge.textContent = '📄 ファイル作業モード';
+          document.getElementById('btnConfirmMainLabel').textContent = 'この名前で確定して次へ';
+        } else {
+          badge.textContent = '待機中';
+          document.getElementById('btnConfirmMainLabel').textContent = 'この名前で確定して次へ';
+        }
+      }
+
+      function updateRosterBadge() {
+        document.getElementById('rosterCountBadge').textContent = `名簿 ${state.roster.length}名`;
+      }
+
+      function updateSpaceModeIndicator() {
+        const btn = document.getElementById('btnQuickToggleSpaceMode');
+        const mode = state.rules.nameSpaceMode;
+        if (mode === 'keep_half') btn.textContent = '空白: 半角スペースを残す';
+        else if (mode === 'remove_all') btn.textContent = '空白: スペースを詰める';
+        else btn.textContent = '空白: 元のまま残す';
+      }
+
+      function getVisibleItems() {
+        if (state.filter === 'pending') return state.items.filter((i) => i.status === 'pending');
+        if (state.filter === 'done') return state.items.filter((i) => i.status === 'done');
+        return state.items;
+      }
+
+      /** 左カラム：作業ファイルリストの描画 */
+      function renderFileList() {
+        const container = document.getElementById('fileListContainer');
+        const activeItems = state.items.filter((i) => i.status !== 'split_source');
+        const doneCount = state.items.filter((i) => i.status === 'done').length;
+        const pct = activeItems.length > 0 ? Math.round((doneCount / activeItems.length) * 100) : 0;
+
+        document.getElementById('totalFileBadge').textContent = String(state.items.length);
+        document.getElementById('progressStatsText').textContent = `完了 ${doneCount} / ${activeItems.length}`;
+        document.getElementById('progressBarFill').style.width = `${pct}%`;
+        document.getElementById('headerDoneCount').textContent = String(doneCount);
+        document.getElementById('btnOpenSaveMenu').disabled = state.items.length === 0;
+
+        const checkedCount = state.items.filter((i) => i.checked).length;
+        document.getElementById('checkedCountText').textContent = String(checkedCount);
+        document.getElementById('btnRemoveChecked').disabled = checkedCount === 0;
+        document.getElementById('chkSelectAllFiles').checked = state.items.length > 0 && checkedCount === state.items.length;
+
+        const visible = getVisibleItems();
+        container.textContent = '';
+
+        if (visible.length === 0) {
+          const empty = document.createElement('div');
+          empty.className = 'py-10 px-3 text-center text-xs text-slate-400 leading-relaxed';
+          empty.textContent = state.items.length === 0
+            ? 'PDFや画像（JPG/PNG）をここへドラッグ＆ドロップしてください'
+            : '該当するファイルはありません';
+          container.appendChild(empty);
+          return;
+        }
+
+        visible.forEach((item) => {
+          const isSel = item.id === state.selectedId;
+          const card = document.createElement('div');
+          card.className = `p-2.5 rounded-xl border transition cursor-pointer ${
+            isSel
+              ? 'bg-blue-50/90 border-blue-500 ring-1 ring-blue-500'
+              : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50/60'
+          }`;
+
+          const topRow = document.createElement('div');
+          topRow.className = 'flex items-center justify-between gap-1.5 mb-1';
+
+          const leftGroup = document.createElement('div');
+          leftGroup.className = 'flex items-center gap-1.5';
+
+          const chk = document.createElement('input');
+          chk.type = 'checkbox';
+          chk.checked = item.checked;
+          chk.className = 'w-3.5 h-3.5 rounded border-slate-300 text-blue-600 cursor-pointer';
+          chk.onclick = (e) => {
+            e.stopPropagation();
+            item.checked = chk.checked;
+            renderFileList();
+          };
+
+          const pageBadge = document.createElement('span');
+          pageBadge.className = `px-1.5 py-0.5 rounded text-[10px] font-bold ${
+            item.kind === 'image'
+              ? 'bg-sky-100 text-sky-800'
+              : item.pageCount > 1
+                ? 'bg-amber-100 text-amber-900'
+                : 'bg-slate-100 text-slate-700'
+          }`;
+          pageBadge.textContent = item.kind === 'image' ? '画像' : `${item.pageCount}P`;
+
+          leftGroup.append(chk, pageBadge);
+
+          const stBadge = document.createElement('span');
+          if (item.status === 'done') {
+            stBadge.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800';
+            stBadge.textContent = '変更済';
+          } else if (item.status === 'split_source') {
+            stBadge.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-800';
+            stBadge.textContent = '分割元';
+          } else if (item.status === 'skipped') {
+            stBadge.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800';
+            stBadge.textContent = 'スキップ';
+          } else {
+            stBadge.className = 'px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-600';
+            stBadge.textContent = '未処理';
+          }
+
+          topRow.append(leftGroup, stBadge);
+          card.appendChild(topRow);
+
+          const origP = document.createElement('div');
+          origP.className = 'text-[11px] text-slate-600 break-all leading-snug';
+          origP.textContent = item.originalName;
+          card.appendChild(origP);
+
+          if (item.newName) {
+            const newP = document.createElement('div');
+            newP.className = 'mt-1 pt-1 border-t border-dashed border-emerald-200 text-xs font-bold text-emerald-700 break-all leading-snug';
+            newP.textContent = `→ ${item.newName}`;
+            card.appendChild(newP);
+          }
+
+          card.onclick = () => selectItem(item.id);
+          container.appendChild(card);
+        });
+      }
+
+      /** アイテム選択＆中央プレビュー・分割バー表示切替 */
+      function selectItem(id) {
+        const item = state.items.find((i) => i.id === id);
+        if (!item) {
+          state.selectedId = null;
+          document.getElementById('emptyStateGuide').classList.remove('hidden');
+          document.getElementById('pdfPreviewFrame').classList.add('hidden');
+          document.getElementById('imagePreviewContainer').classList.add('hidden');
+          document.getElementById('pdfSplitToolbar').classList.add('hidden');
+          document.getElementById('imageConvertOptionBar').classList.add('hidden');
+          document.getElementById('btnRotateCurrent').disabled = true;
+          document.getElementById('btnSkipFile').disabled = true;
+          document.getElementById('btnResetItem').disabled = true;
+          updateFilenamePreviewUI();
+          return;
+        }
+
+        state.selectedId = item.id;
+        state.imgZoom = 1;
+
+        document.getElementById('emptyStateGuide').classList.add('hidden');
+        document.getElementById('btnRotateCurrent').disabled = false;
+        document.getElementById('btnSkipFile').disabled = false;
+        document.getElementById('btnResetItem').disabled = item.status === 'pending';
+
+        const typeBadge = document.getElementById('previewTypeBadge');
+        typeBadge.classList.remove('hidden');
+        typeBadge.textContent = item.kind === 'pdf' ? `PDF (${item.pageCount}ページ)` : '画像 (JPG/PNG)';
+
+        document.getElementById('previewTitleText').textContent = item.newName
+          ? `${item.originalName} → ${item.newName}`
+          : item.originalName;
+        document.getElementById('previewSubText').textContent =
+          item.kind === 'pdf'
+            ? `全 ${item.pageCount} ページ / ローカルメモリ表示`
+            : '画像プレビュー（拡大縮小・回転・A4 PDF変換対応）';
+
+        // PDF or 画像プレビュー切替
+        const pdfFrame = document.getElementById('pdfPreviewFrame');
+        const imgWrap = document.getElementById('imagePreviewContainer');
+        const imgEl = document.getElementById('imagePreviewEl');
+        const zoomCtrl = document.getElementById('imageZoomControls');
+        const splitBar = document.getElementById('pdfSplitToolbar');
+        const imgOptBar = document.getElementById('imageConvertOptionBar');
+
+        if (item.kind === 'pdf') {
+          imgWrap.classList.add('hidden');
+          imgWrap.classList.remove('flex');
+          zoomCtrl.classList.add('hidden');
+          zoomCtrl.classList.remove('inline-flex');
+          imgOptBar.classList.add('hidden');
+          imgOptBar.classList.remove('flex');
+
+          pdfFrame.classList.remove('hidden');
+          pdfFrame.src = item.blobUrl + '#view=FitH';
+
+          // 複数ページPDFの場合は分割ツールバーを強調表示
+          if (item.pageCount >= 2) {
+            splitBar.classList.remove('hidden');
+            document.getElementById('splitBarTotalPages').textContent = String(item.pageCount);
+            const inp = document.getElementById('inputSplitHeadCount');
+            inp.max = String(item.pageCount);
+            if (parseInt(inp.value, 10) > item.pageCount) inp.value = '1';
+          } else {
+            splitBar.classList.add('hidden');
+          }
+        } else {
+          pdfFrame.classList.add('hidden');
+          pdfFrame.src = 'about:blank';
+          splitBar.classList.add('hidden');
+
+          imgWrap.classList.remove('hidden');
+          imgWrap.classList.add('flex');
+          zoomCtrl.classList.remove('hidden');
+          zoomCtrl.classList.add('inline-flex');
+          imgOptBar.classList.remove('hidden');
+          imgOptBar.classList.add('flex');
+
+          imgEl.src = item.blobUrl;
+          applyImageZoom();
+        }
+
+        // 既に確定済みのアイテムを再選択した時はメタデータをフォームに復元
+        if (item.meta) {
+          state.form = { ...item.meta };
+          syncFormInputs();
+          renderDocTypesSection();
+        }
+
+        // 前後ナビボタン有効化判定
+        const visible = getVisibleItems();
+        const vIdx = visible.findIndex((v) => v.id === item.id);
+        document.getElementById('btnPrevItem').disabled = vIdx <= 0;
+        document.getElementById('btnNextItem').disabled = vIdx === -1 || vIdx >= visible.length - 1;
+
+        renderFileList();
+        updateFilenamePreviewUI();
+      }
+
+      function applyImageZoom() {
+        const imgEl = document.getElementById('imagePreviewEl');
+        imgEl.style.transform = `scale(${state.imgZoom})`;
+        document.getElementById('btnImgZoomReset').textContent = `${Math.round(state.imgZoom * 100)}%`;
+      }
+
+      function syncFormInputs() {
+        document.getElementById('inputEmpId').value = state.form.empId;
+        document.getElementById('inputEmpName').value = state.form.empName;
+        document.getElementById('inputDocTypeFree').value = state.form.docType;
+        document.getElementById('inputExtraNote').value = state.form.extraNote;
+      }
+
+      /* -----------------------------------------------------------------------
+       * 12. 書類種別（上段：★よく使う ＋ 下段：カテゴリ＆フィルタ）描画
+       * ----------------------------------------------------------------------- */
+      function renderDocTypesSection() {
+        const pinnedGrid = document.getElementById('pinnedDocTypesGrid');
+        const catList = document.getElementById('categoryDocTypesList');
+        pinnedGrid.textContent = '';
+        catList.textContent = '';
+
+        // 上段：★よく使う（pinned === true）
+        const pinnedItems = state.docTypes.filter((d) => d.pinned);
+        if (pinnedItems.length === 0) {
+          const hint = document.createElement('span');
+          hint.className = 'text-[11px] text-amber-700';
+          hint.textContent = '下のリストで「☆」を押すとここによく使う種別をピン留めできます';
+          pinnedGrid.appendChild(hint);
+        } else {
+          pinnedItems.forEach((dt, idx) => {
+            const isSelected = state.form.docType === dt.name;
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = `inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold border transition shadow-sm ${
+              isSelected
+                ? 'bg-blue-600 border-blue-600 text-white'
+                : 'bg-white hover:bg-amber-100/70 border-amber-300 text-slate-800'
+            }`;
+
+            if (idx < 9) {
+              const kbd = document.createElement('span');
+              kbd.className = `px-1 py-0.2 rounded text-[10px] font-mono ${
+                isSelected ? 'bg-blue-800 text-blue-100' : 'bg-amber-100 text-amber-900'
+              }`;
+              kbd.textContent = String(idx + 1);
+              btn.appendChild(kbd);
+            }
+
+            const label = document.createElement('span');
+            label.textContent = dt.name;
+            btn.appendChild(label);
+
+            btn.onclick = () => {
+              state.form.docType = state.form.docType === dt.name ? '' : dt.name;
+              document.getElementById('inputDocTypeFree').value = state.form.docType;
+              renderDocTypesSection();
+              updateFilenamePreviewUI();
+            };
+            pinnedGrid.appendChild(btn);
+          });
+        }
+
+        // 下段：カテゴリ＆キーワード絞り込み
+        const q = state.docFilterText.trim().toLowerCase();
+        const filtered = state.docTypes.filter((d) => {
+          const catMatch = state.activeCategory === 'すべて' ? true : d.category === state.activeCategory;
+          const textMatch = !q || d.name.toLowerCase().includes(q);
+          return catMatch && textMatch;
+        });
+
+        if (filtered.length === 0) {
+          const empty = document.createElement('span');
+          empty.className = 'text-[11px] text-slate-400 p-1.5';
+          empty.textContent = '該当する種別がありません（「＋種別を追加・整理」から登録できます）';
+          catList.appendChild(empty);
+        } else {
+          filtered.forEach((dt) => {
+            const isSelected = state.form.docType === dt.name;
+            const chip = document.createElement('div');
+            chip.className = `inline-flex items-center rounded-lg border text-[11px] font-semibold overflow-hidden transition ${
+              isSelected
+                ? 'bg-blue-600 border-blue-600 text-white'
+                : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
+            }`;
+
+            const starBtn = document.createElement('button');
+            starBtn.type = 'button';
+            starBtn.title = 'よく使う種別へピン留め切替';
+            starBtn.className = `px-1.5 py-1 hover:bg-black/5 ${
+              dt.pinned ? (isSelected ? 'text-amber-300' : 'text-amber-500') : (isSelected ? 'text-blue-200' : 'text-slate-300')
+            }`;
+            starBtn.textContent = dt.pinned ? '★' : '☆';
+            starBtn.onclick = (e) => {
+              e.stopPropagation();
+              dt.pinned = !dt.pinned;
+              saveDocTypes();
+              renderDocTypesSection();
+            };
+
+            const nameBtn = document.createElement('button');
+            nameBtn.type = 'button';
+            nameBtn.className = 'pr-2.5 pl-0.5 py-1 text-left';
+            nameBtn.textContent = dt.name;
+            nameBtn.onclick = () => {
+              state.form.docType = state.form.docType === dt.name ? '' : dt.name;
+              document.getElementById('inputDocTypeFree').value = state.form.docType;
+              renderDocTypesSection();
+              updateFilenamePreviewUI();
+            };
+
+            chip.append(starBtn, nameBtn);
+            catList.appendChild(chip);
+          });
+        }
+      }
+
+      /** 書類種別管理モーダル内の一覧描画 */
+      function renderDocTypesManageModal() {
+        const list = document.getElementById('docTypesManageList');
+        list.textContent = '';
+
+        state.docTypes.forEach((dt, idx) => {
+          const row = document.createElement('div');
+          row.className = 'flex items-center justify-between gap-2 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl';
+
+          const left = document.createElement('div');
+          left.className = 'flex items-center gap-2 min-w-0';
+
+          const star = document.createElement('button');
+          star.type = 'button';
+          star.className = `text-sm ${dt.pinned ? 'text-amber-500' : 'text-slate-300'}`;
+          star.textContent = dt.pinned ? '★' : '☆';
+          star.onclick = () => {
+            dt.pinned = !dt.pinned;
+            saveDocTypes();
+            renderDocTypesManageModal();
+            renderDocTypesSection();
+          };
+
+          const catBadge = document.createElement('span');
+          catBadge.className = 'px-2 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-bold text-slate-600 shrink-0';
+          catBadge.textContent = dt.category;
+
+          const nameSpan = document.createElement('span');
+          nameSpan.className = 'text-xs font-semibold text-slate-800 truncate';
+          nameSpan.textContent = dt.name;
+
+          left.append(star, catBadge, nameSpan);
+
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'px-2 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-50 rounded-md shrink-0';
+          delBtn.textContent = '削除';
+          delBtn.onclick = () => {
+            state.docTypes.splice(idx, 1);
+            saveDocTypes();
+            renderDocTypesManageModal();
+            renderDocTypesSection();
+          };
+
+          row.append(left, delBtn);
+          list.appendChild(row);
+        });
+      }
+
+      /* -----------------------------------------------------------------------
+       * 13. 社員インクリメンタル検索 ＆ 名簿モーダル・命名ルールモーダル描画
+       * ----------------------------------------------------------------------- */
+      function renderEmpSearchDropdown(rawQuery) {
+        const dropdown = document.getElementById('empSearchDropdown');
+        const q = rawQuery.trim().toLowerCase();
+        const qKata = toKatakana(q);
+
+        const matches = (q === ''
+          ? state.roster
+          : state.roster.filter((emp) => {
+              const idStr = String(emp.id || '').toLowerCase();
+              const nameStr = String(emp.name || '').toLowerCase();
+              const nameNoSpace = nameStr.replace(/\s+/g, '');
+              const kanaKata = toKatakana(emp.kana || '').toLowerCase();
+              const kanaNoSpace = kanaKata.replace(/\s+/g, '');
+              return (
+                idStr.includes(q) ||
+                nameStr.includes(q) ||
+                nameNoSpace.includes(q) ||
+                kanaKata.includes(qKata) ||
+                kanaNoSpace.includes(qKata)
+              );
+            })
+        ).slice(0, 30);
+
+        state.searchMatches = matches;
+        state.searchHighlightIdx = matches.length > 0 ? 0 : -1;
+        dropdown.textContent = '';
+
+        if (matches.length === 0) {
+          const empty = document.createElement('div');
+          empty.className = 'p-3 text-xs text-slate-400 text-center';
+          empty.textContent = '一致する社員が名簿に見つかりません';
+          dropdown.appendChild(empty);
+        } else {
+          matches.forEach((emp, idx) => {
+            const item = document.createElement('div');
+            item.className = `px-3 py-2 cursor-pointer flex items-center justify-between gap-2 text-xs ${
+              idx === state.searchHighlightIdx ? 'bg-blue-50 text-blue-900' : 'hover:bg-slate-50 text-slate-800'
+            }`;
+
+            const left = document.createElement('div');
+            left.className = 'flex items-center gap-2 min-w-0';
+
+            const idBadge = document.createElement('span');
+            idBadge.className = 'px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 font-mono text-[11px] font-bold text-slate-700 shrink-0';
+            idBadge.textContent = emp.id || '-';
+
+            const nameSpan = document.createElement('span');
+            nameSpan.className = 'font-bold truncate';
+            nameSpan.textContent = emp.name;
+
+            left.append(idBadge, nameSpan);
+
+            const kanaSpan = document.createElement('span');
+            kanaSpan.className = 'text-[10px] text-slate-400 truncate';
+            kanaSpan.textContent = emp.kana || '';
+
+            item.append(left, kanaSpan);
+            item.onmousedown = (e) => {
+              e.preventDefault();
+              chooseEmployee(emp);
+            };
+            dropdown.appendChild(item);
+          });
+        }
+        dropdown.classList.remove('hidden');
+      }
+
+      function chooseEmployee(emp) {
+        state.form.empId = emp.id || '';
+        state.form.empName = emp.name || '';
+        document.getElementById('inputEmpId').value = state.form.empId;
+        document.getElementById('inputEmpName').value = state.form.empName;
+        document.getElementById('empSearchInput').value = '';
+        document.getElementById('empSearchDropdown').classList.add('hidden');
+        updateFilenamePreviewUI();
+      }
+
+      function renderRosterModalList() {
+        const container = document.getElementById('registeredRosterList');
+        document.getElementById('modalRosterCount').textContent = String(state.roster.length);
+        container.textContent = '';
+
+        if (state.roster.length === 0) {
+          const p = document.createElement('p');
+          p.className = 'p-4 text-xs text-slate-400 text-center';
+          p.textContent = '名簿が登録されていません';
+          container.appendChild(p);
+          return;
+        }
+
+        state.roster.slice(0, 200).forEach((emp, idx) => {
+          const row = document.createElement('div');
+          row.className = 'px-3 py-1.5 flex items-center justify-between gap-2 text-xs bg-white';
+
+          const info = document.createElement('div');
+          info.className = 'truncate';
+          info.textContent = `${emp.id ? emp.id + '  ' : ''}${emp.name}${emp.kana ? ' (' + emp.kana + ')' : ''}`;
+
+          const del = document.createElement('button');
+          del.type = 'button';
+          del.className = 'text-[11px] text-rose-500 hover:text-rose-700 shrink-0';
+          del.textContent = '削除';
+          del.onclick = () => {
+            state.roster.splice(idx, 1);
+            saveRoster();
+            renderRosterModalList();
+            updateRosterBadge();
+          };
+
+          row.append(info, del);
+          container.appendChild(row);
+        });
+      }
+
+      function renderRulesModalUI() {
+        document.getElementById('selNameSpaceMode').value = state.rules.nameSpaceMode;
+        document.getElementById('chkRuleAutoDedupe').checked = !!state.rules.autoDedupe;
+
+        document.querySelectorAll('.rule-sep-btn').forEach((btn) => {
+          const active = btn.dataset.sep === state.rules.separator;
+          btn.className = `rule-sep-btn py-1.5 rounded-lg text-xs font-bold border transition ${
+            active ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+          }`;
+        });
+
+        const partsWrap = document.getElementById('rulesPartsContainer');
+        partsWrap.textContent = '';
+        state.rules.parts.forEach((p, idx) => {
+          const row = document.createElement('div');
+          row.className = 'flex items-center justify-between px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl';
+
+          const label = document.createElement('label');
+          label.className = 'flex items-center gap-2 text-xs font-bold text-slate-800 cursor-pointer';
+          const chk = document.createElement('input');
+          chk.type = 'checkbox';
+          chk.checked = p.enabled;
+          chk.className = 'w-4 h-4 rounded text-blue-600';
+          chk.onchange = () => {
+            p.enabled = chk.checked;
+            saveRules();
+            updateFilenamePreviewUI();
+          };
+          label.append(chk, document.createTextNode(p.label));
+
+          const btns = document.createElement('div');
+          btns.className = 'flex gap-1';
+
+          const up = document.createElement('button');
+          up.type = 'button';
+          up.disabled = idx === 0;
+          up.className = 'w-6 h-6 rounded bg-white border border-slate-300 text-xs disabled:opacity-30';
+          up.textContent = '↑';
+          up.onclick = () => {
+            [state.rules.parts[idx - 1], state.rules.parts[idx]] = [state.rules.parts[idx], state.rules.parts[idx - 1]];
+            saveRules();
+            renderRulesModalUI();
+            updateFilenamePreviewUI();
+          };
+
+          const down = document.createElement('button');
+          down.type = 'button';
+          down.disabled = idx === state.rules.parts.length - 1;
+          down.className = 'w-6 h-6 rounded bg-white border border-slate-300 text-xs disabled:opacity-30';
+          down.textContent = '↓';
+          down.onclick = () => {
+            [state.rules.parts[idx + 1], state.rules.parts[idx]] = [state.rules.parts[idx], state.rules.parts[idx + 1]];
+            saveRules();
+            renderRulesModalUI();
+            updateFilenamePreviewUI();
+          };
+
+          btns.append(up, down);
+          row.append(label, btns);
+          partsWrap.appendChild(row);
+        });
+      }
+
+      /* -----------------------------------------------------------------------
+       * 14. イベントバインディング ＆ キーボードショートカット
+       * ----------------------------------------------------------------------- */
+      function bindEvents() {
+        const filePicker = document.getElementById('filePickerInput');
+        document.getElementById('btnAddFiles').onclick = () => filePicker.click();
+        document.getElementById('btnEmptyAddFiles').onclick = () => filePicker.click();
+        filePicker.onchange = (e) => {
+          if (e.target.files?.length) ingestFiles(e.target.files);
+          e.target.value = '';
+        };
+
+        document.getElementById('btnOpenFolder').onclick = openScanDirectory;
+        document.getElementById('btnEmptyOpenFolder').onclick = openScanDirectory;
+        document.getElementById('btnGenerateSamplePdf').onclick = generateSamplePdfsForTest;
+
+        // ワークスペース全体へのドラッグ＆ドロップ（モーダルが開いていない時）
+        ['leftDropPane', 'centerDropPane'].forEach((paneId) => {
+          const pane = document.getElementById(paneId);
+          pane.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            pane.classList.add('drag-over-ring');
+          });
+          pane.addEventListener('dragleave', () => pane.classList.remove('drag-over-ring'));
+          pane.addEventListener('drop', (e) => {
+            e.preventDefault();
+            pane.classList.remove('drag-over-ring');
+            if (e.dataTransfer?.files?.length) ingestFiles(e.dataTransfer.files);
+          });
+        });
+
+        // 左カラム：フィルタ・全選択・結合・除外
+        document.querySelectorAll('.filter-tab-btn').forEach((btn) => {
+          btn.onclick = () => {
+            state.filter = btn.dataset.filter;
+            document.querySelectorAll('.filter-tab-btn').forEach((b) => {
+              const act = b.dataset.filter === state.filter;
+              b.className = `filter-tab-btn py-1 px-2 rounded-md text-[11px] font-semibold transition ${
+                act ? 'bg-slate-800 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+              }`;
+            });
+            renderFileList();
+          };
+        });
+
+        document.getElementById('chkSelectAllFiles').onchange = (e) => {
+          const checked = e.target.checked;
+          getVisibleItems().forEach((it) => { it.checked = checked; });
+          renderFileList();
+        };
+
+        document.getElementById('btnOpenMergeModal').onclick = openMergeModal;
+
+        document.getElementById('btnRemoveChecked').onclick = async () => {
+          const count = state.items.filter((i) => i.checked).length;
+          if (count === 0) return;
+          const ok = await askConfirm({
+            title: '作業リストから除外',
+            message: `チェックした ${count} 件を作業リストから除外しますか？（PC内の元ファイルは削除されません）`,
+            okLabel: '除外する'
+          });
+          if (!ok) return;
+          state.items = state.items.filter((it) => {
+            if (it.checked) {
+              if (it.blobUrl) URL.revokeObjectURL(it.blobUrl);
+              return false;
+            }
+            return true;
+          });
+          if (!state.items.some((i) => i.id === state.selectedId)) {
+            selectItem(state.items[0]?.id || null);
+          }
+          renderFileList();
+        };
+
+        // 中央カラム：回転・画像ズーム・前後ナビ・PDF分割
+        document.getElementById('btnRotateCurrent').onclick = rotateSelectedItem90;
+        document.getElementById('btnImgZoomIn').onclick = () => { state.imgZoom = Math.min(3, state.imgZoom + 0.25); applyImageZoom(); };
+        document.getElementById('btnImgZoomOut').onclick = () => { state.imgZoom = Math.max(0.25, state.imgZoom - 0.25); applyImageZoom(); };
+        document.getElementById('btnImgZoomReset').onclick = () => { state.imgZoom = 1; applyImageZoom(); };
+
+        const navigateStep = (delta) => {
+          const vis = getVisibleItems();
+          if (!vis.length) return;
+          const idx = vis.findIndex((v) => v.id === state.selectedId);
+          const target = vis[Math.max(0, Math.min(vis.length - 1, idx + delta))];
+          if (target) selectItem(target.id);
+        };
+        document.getElementById('btnPrevItem').onclick = () => navigateStep(-1);
+        document.getElementById('btnNextItem').onclick = () => navigateStep(1);
+
+        // 分割バーアクション
+        document.querySelectorAll('.quick-split-btn').forEach((btn) => {
+          btn.onclick = () => {
+            const item = getSelectedItem();
+            const n = parseInt(btn.dataset.quickSplit, 10);
+            document.getElementById('inputSplitHeadCount').value = String(item ? Math.min(n, item.pageCount) : n);
+          };
+        });
+        document.getElementById('btnSliceAndRename').onclick = sliceHeadPagesAndConfirm;
+        document.getElementById('btnSplitAllSingle').onclick = splitAllPagesToSingleItems;
+
+        document.getElementById('btnOpenRangeSplitModal').onclick = () => {
+          const item = getSelectedItem();
+          if (!item || item.kind !== 'pdf') return;
+          document.getElementById('rangeSplitMaxPage').textContent = String(item.pageCount);
+          document.getElementById('inputRangeSpec').value = `1, 2-${item.pageCount}`;
+          document.getElementById('modalRangeSplit').classList.remove('hidden');
+        };
+        document.getElementById('btnExecuteRangeSplit').onclick = async () => {
+          const item = getSelectedItem();
+          if (!item) return;
+          try {
+            const ranges = parsePageRangesSpec(document.getElementById('inputRangeSpec').value, item.pageCount);
+            document.getElementById('modalRangeSplit').classList.add('hidden');
+            await executeSplitRangesIntoWorkspace(item, ranges);
+          } catch (err) {
+            showToast(err.message, 'warning');
+          }
+        };
+
+        // 右カラム：社員検索・入力フォーム
+        const searchInp = document.getElementById('empSearchInput');
+        searchInp.onfocus = () => renderEmpSearchDropdown(searchInp.value);
+        searchInp.oninput = () => renderEmpSearchDropdown(searchInp.value);
+        searchInp.onblur = () => setTimeout(() => document.getElementById('empSearchDropdown').classList.add('hidden'), 150);
+        searchInp.onkeydown = (e) => {
+          const dd = document.getElementById('empSearchDropdown');
+          if (dd.classList.contains('hidden')) return;
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            if (state.searchMatches.length) {
+              state.searchHighlightIdx = (state.searchHighlightIdx + 1) % state.searchMatches.length;
+              highlightDropdownRow();
+            }
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            if (state.searchMatches.length) {
+              state.searchHighlightIdx = (state.searchHighlightIdx - 1 + state.searchMatches.length) % state.searchMatches.length;
+              highlightDropdownRow();
+            }
+          } else if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) {
+            if (state.searchMatches[state.searchHighlightIdx]) {
+              e.preventDefault();
+              chooseEmployee(state.searchMatches[state.searchHighlightIdx]);
+            }
+          } else if (e.key === 'Escape') {
+            dd.classList.add('hidden');
+          }
+        };
+
+        function highlightDropdownRow() {
+          const rows = document.getElementById('empSearchDropdown').children;
+          Array.from(rows).forEach((r, i) => {
+            r.className = `px-3 py-2 cursor-pointer flex items-center justify-between gap-2 text-xs ${
+              i === state.searchHighlightIdx ? 'bg-blue-50 text-blue-900' : 'hover:bg-slate-50 text-slate-800'
+            }`;
+          });
+          rows[state.searchHighlightIdx]?.scrollIntoView({ block: 'nearest' });
+        }
+
+        document.getElementById('inputEmpId').oninput = (e) => { state.form.empId = e.target.value; updateFilenamePreviewUI(); };
+        document.getElementById('inputEmpName').oninput = (e) => { state.form.empName = e.target.value; updateFilenamePreviewUI(); };
+        document.getElementById('inputDocTypeFree').oninput = (e) => {
+          state.form.docType = e.target.value;
+          renderDocTypesSection();
+          updateFilenamePreviewUI();
+        };
+        document.getElementById('inputExtraNote').oninput = (e) => { state.form.extraNote = e.target.value; updateFilenamePreviewUI(); };
+
+        document.getElementById('chkKeepEmployee').onchange = (e) => { state.keepEmployee = e.target.checked; };
+        document.getElementById('btnClearEmpFields').onclick = () => {
+          state.form.empId = '';
+          state.form.empName = '';
+          syncFormInputs();
+          updateFilenamePreviewUI();
+        };
+
+        // 氏名スペースモードのワンクリック切替ショートカット
+        document.getElementById('btnQuickToggleSpaceMode').onclick = () => {
+          const order = ['keep_half', 'remove_all', 'keep_raw'];
+          const next = order[(order.indexOf(state.rules.nameSpaceMode) + 1) % order.length];
+          state.rules.nameSpaceMode = next;
+          saveRules();
+          updateSpaceModeIndicator();
+          updateFilenamePreviewUI();
+        };
+
+        // 書類種別カテゴリタブ＆検索
+        document.querySelectorAll('.doc-cat-tab').forEach((tab) => {
+          tab.onclick = () => {
+            state.activeCategory = tab.dataset.cat;
+            document.querySelectorAll('.doc-cat-tab').forEach((t) => {
+              const act = t.dataset.cat === state.activeCategory;
+              t.className = `doc-cat-tab px-2.5 py-1 rounded-md text-[11px] transition ${
+                act ? 'font-bold bg-slate-800 text-white' : 'font-semibold bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+              }`;
+            });
+            renderDocTypesSection();
+          };
+        });
+
+        document.getElementById('docTypeFilterInput').oninput = (e) => {
+          state.docFilterText = e.target.value;
+          renderDocTypesSection();
+        };
+
+        document.getElementById('chkConvertSingleImageToPdf').onchange = (e) => {
+          state.convertSingleImageToPdf = e.target.checked;
+          updateFilenamePreviewUI();
+        };
+
+        // 確定・スキップ・未処理に戻す
+        document.getElementById('btnConfirmRename').onclick = confirmCurrentItem;
+        document.getElementById('btnSkipFile').onclick = () => {
+          const item = getSelectedItem();
+          if (!item) return;
+          item.status = 'skipped';
+          advanceToNextPending(item.id);
+        };
+        document.getElementById('btnResetItem').onclick = () => {
+          const item = getSelectedItem();
+          if (!item) return;
+          item.status = 'pending';
+          item.newName = '';
+          item.outputBytes = null;
+          selectItem(item.id);
+        };
+
+        // 名簿モーダル関連
+        document.getElementById('btnOpenRosterModal').onclick = () => {
+          renderRosterModalList();
+          document.getElementById('modalRoster').classList.remove('hidden');
+        };
+        const rosterInput = document.getElementById('rosterFileInput');
+        document.getElementById('btnTriggerRosterFile').onclick = () => rosterInput.click();
+        rosterInput.onchange = (e) => {
+          if (e.target.files?.[0]) handleRosterFileSelected(e.target.files[0]);
+          e.target.value = '';
+        };
+
+        const rosterDrop = document.getElementById('rosterDropArea');
+        rosterDrop.addEventListener('dragover', (e) => { e.preventDefault(); rosterDrop.classList.add('drag-over-ring'); });
+        rosterDrop.addEventListener('dragleave', () => rosterDrop.classList.remove('drag-over-ring'));
+        rosterDrop.addEventListener('drop', (e) => {
+          e.preventDefault();
+          rosterDrop.classList.remove('drag-over-ring');
+          if (e.dataTransfer?.files?.[0]) handleRosterFileSelected(e.dataTransfer.files[0]);
+        });
+
+        document.getElementById('btnExecuteImportRoster').onclick = importMappedSheetRows;
+        document.getElementById('btnAddPastedRoster').onclick = addRosterFromPastedText;
+        document.getElementById('btnLoadSampleRoster').onclick = () => {
+          state.roster = [...SAMPLE_ROSTER];
+          saveRoster();
+          renderRosterModalList();
+          updateRosterBadge();
+          showToast('サンプル名簿（6名・半角スペースあり）を投入しました', 'success');
+        };
+        document.getElementById('btnClearAllRoster').onclick = async () => {
+          const ok = await askConfirm({ title: '名簿の全削除', message: '登録されている社員名簿をすべて削除しますか？', okLabel: '全削除' });
+          if (!ok) return;
+          state.roster = [];
+          // 空の名簿を保存するだけでなく、ブラウザの保存領域からキーごと消す
+          try { localStorage.removeItem(STORAGE_KEYS.ROSTER); } catch (_) {}
+          renderRosterModalList();
+          updateRosterBadge();
+        };
+
+        // 結合モーダル関連
+        const mergeFileInput = document.getElementById('mergeAddFileInput');
+        document.getElementById('btnAddMoreToMerge').onclick = () => mergeFileInput.click();
+        mergeFileInput.onchange = (e) => {
+          if (e.target.files?.length) appendExternalFilesToMergeQueue(e.target.files);
+          e.target.value = '';
+        };
+        const mergeDrop = document.getElementById('mergeModalDropZone');
+        mergeDrop.addEventListener('dragover', (e) => e.preventDefault());
+        mergeDrop.addEventListener('drop', (e) => {
+          e.preventDefault();
+          if (e.dataTransfer?.files?.length) appendExternalFilesToMergeQueue(e.dataTransfer.files);
+        });
+        document.getElementById('btnMergeAddToWorkspace').onclick = () => handleMergeAction('workspace');
+        document.getElementById('btnMergeDownloadNow').onclick = () => handleMergeAction('download');
+
+        // 書類種別管理モーダル
+        document.getElementById('btnOpenDocTypeManager').onclick = () => {
+          renderDocTypesManageModal();
+          document.getElementById('modalDocTypes').classList.remove('hidden');
+        };
+        const addNewDocType = () => {
+          const nameInp = document.getElementById('newDocTypeName');
+          const name = nameInp.value.trim();
+          if (!name) return;
+          const cat = document.getElementById('newDocTypeCategory').value;
+          const pinned = document.getElementById('newDocTypePinned').checked;
+          state.docTypes.push({ id: uid('dt'), name, category: cat, pinned });
+          saveDocTypes();
+          nameInp.value = '';
+          renderDocTypesManageModal();
+          renderDocTypesSection();
+          showToast(`種別「${name}」を追加しました`, 'success');
+        };
+        document.getElementById('btnAddDocTypeItem').onclick = addNewDocType;
+        document.getElementById('newDocTypeName').onkeydown = (e) => { if (e.key === 'Enter') addNewDocType(); };
+        document.getElementById('btnResetDocTypesDefault').onclick = async () => {
+          const ok = await askConfirm({ title: '初期値に戻す', message: '書類種別リストを初期状態に戻しますか？' });
+          if (!ok) return;
+          state.docTypes = JSON.parse(JSON.stringify(DEFAULT_DOC_TYPES));
+          saveDocTypes();
+          renderDocTypesManageModal();
+          renderDocTypesSection();
+        };
+
+        // 命名ルール設定モーダル
+        document.getElementById('btnOpenRulesModal').onclick = () => {
+          renderRulesModalUI();
+          document.getElementById('modalRules').classList.remove('hidden');
+        };
+        document.getElementById('selNameSpaceMode').onchange = (e) => {
+          state.rules.nameSpaceMode = e.target.value;
+          saveRules();
+          updateSpaceModeIndicator();
+          updateFilenamePreviewUI();
+        };
+        document.querySelectorAll('.rule-sep-btn').forEach((btn) => {
+          btn.onclick = () => {
+            state.rules.separator = btn.dataset.sep;
+            saveRules();
+            renderRulesModalUI();
+            updateFilenamePreviewUI();
+          };
+        });
+        document.getElementById('chkRuleAutoDedupe').onchange = (e) => {
+          state.rules.autoDedupe = e.target.checked;
+          saveRules();
+          updateFilenamePreviewUI();
+        };
+
+        // 一括保存・出力モーダル
+        document.getElementById('btnOpenSaveMenu').onclick = () => {
+          const doneCount = state.items.filter((i) => i.status === 'done').length;
+          document.getElementById('exportModalDoneCount').textContent = String(doneCount);
+          document.getElementById('modalSaveExport').classList.remove('hidden');
+        };
+        document.getElementById('btnExportToDirectory').onclick = exportDoneItemsToFolder;
+        document.getElementById('btnExportSequentialDownload').onclick = exportDoneItemsSequentialDownload;
+        document.getElementById('btnExportCsvLog').onclick = exportCsvLogFile;
+
+        // ヘルプ＆モーダル共通クローズ
+        document.getElementById('btnOpenHelpModal').onclick = () => document.getElementById('modalHelp').classList.remove('hidden');
+        document.querySelectorAll('[data-close-modal]').forEach((btn) => {
+          btn.onclick = () => document.getElementById(btn.dataset.closeModal)?.classList.add('hidden');
+        });
+
+        // グローバルキーボードショートカット
+        document.addEventListener('keydown', (e) => {
+          const openModals = Array.from(document.querySelectorAll('[id^="modal"]')).filter((m) => !m.classList.contains('hidden'));
+          if (openModals.length > 0) {
+            if (e.key === 'Escape') openModals[openModals.length - 1].classList.add('hidden');
+            return;
+          }
+
+          if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+            const btn = document.getElementById('btnConfirmRename');
+            if (!btn.disabled) {
+              e.preventDefault();
+              confirmCurrentItem();
+            }
+            return;
+          }
+
+          if (e.altKey && e.key.toLowerCase() === 's') {
+            e.preventDefault();
+            const s = document.getElementById('empSearchInput');
+            s.focus();
+            s.select();
+            return;
+          }
+
+          if (e.altKey && e.key === 'ArrowUp') {
+            e.preventDefault();
+            document.getElementById('btnPrevItem').click();
+            return;
+          }
+          if (e.altKey && e.key === 'ArrowDown') {
+            e.preventDefault();
+            document.getElementById('btnNextItem').click();
+            return;
+          }
+
+          if (e.altKey && e.key >= '1' && e.key <= '9') {
+            const pinned = state.docTypes.filter((d) => d.pinned);
+            const target = pinned[parseInt(e.key, 10) - 1];
+            if (target) {
+              e.preventDefault();
+              state.form.docType = state.form.docType === target.name ? '' : target.name;
+              document.getElementById('inputDocTypeFree').value = state.form.docType;
+              renderDocTypesSection();
+              updateFilenamePreviewUI();
+            }
+          }
+        });
+      }
+
+      /* -----------------------------------------------------------------------
+       * 15. 初期化実行
+       * ----------------------------------------------------------------------- */
+      function init() {
+        loadSavedSettings();
+        updateModeBadge();
+        updateRosterBadge();
+        updateSpaceModeIndicator();
+        renderDocTypesSection();
+        renderFileList();
+        updateFilenamePreviewUI();
+        bindEvents();
+      }
+
+      init();
+    })();
+  </script>
+</body>
+</html>
