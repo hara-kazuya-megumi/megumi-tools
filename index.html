@@ -10,96 +10,303 @@
   :root{
     --bg:#f4f6f8; --panel:#ffffff; --ink:#1f2933; --sub:#5b6b7b;
     --line:#d7dee6; --accent:#2c6e9b; --accent2:#305496;
+    /* 入力欄・ボタンの枠線（白地で3:1以上）と、キーボード操作中の目印の色（背景と3:1以上） */
+    --field-line:#7b8a99; --focus:#1d3f73;
     --font: "Yu Gothic UI","Meiryo","Hiragino Kaku Gothic ProN",sans-serif;
   }
   *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);line-height:1.7}
-  header{background:var(--accent2);color:#fff;padding:22px 20px}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);line-height:1.6}
+  header{background:var(--accent2);color:#fff;padding:18px 20px}
+  header .in{max-width:1120px;margin:0 auto}
   header h1{margin:0;font-size:20px;font-weight:700;letter-spacing:.02em}
-  header p{margin:6px 0 0;font-size:13px;color:#dbe6f2}
-  main{max-width:760px;margin:0 auto;padding:24px 20px 60px}
-  .list{display:flex;flex-direction:column;gap:14px}
-  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px;
-    display:flex;justify-content:space-between;align-items:center;gap:16px;text-decoration:none;color:inherit;
-    box-shadow:0 1px 3px rgba(0,0,0,.04);transition:box-shadow .15s,border-color .15s}
-  .card:hover{border-color:var(--accent);box-shadow:0 3px 10px rgba(0,0,0,.08)}
-  .card h2{margin:0 0 4px;font-size:15px;color:var(--accent2)}
-  .card p{margin:0;font-size:12.5px;color:var(--sub)}
-  .card .go{flex:0 0 auto;font-size:12px;font-weight:700;color:#fff;background:var(--accent);
-    border-radius:20px;padding:6px 14px;white-space:nowrap}
-  .note{margin-top:28px;font-size:11.5px;color:var(--sub);background:#fff7d6;border:1px solid #ecd98a;
-    border-radius:8px;padding:10px 12px}
+  header p{margin:4px 0 0;font-size:13px;color:#dbe6f2}
+  main{max-width:1120px;margin:0 auto;padding:0 20px 60px}
+
+  /* 検索と分類の帯（スクロールしても上に残る） */
+  .bar{position:sticky;top:0;z-index:5;background:var(--bg);padding:14px 0 10px;border-bottom:1px solid var(--line);
+    display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center}
+  .search{flex:1 1 260px;position:relative}
+  /* 文字の大きさは16px（スマホで入力欄を押したときに画面が勝手に拡大されないように） */
+  .search input{width:100%;font:inherit;font-size:16px;padding:10px 38px 10px 14px;border:1px solid var(--field-line);border-radius:8px;background:#fff;color:var(--ink)}
+  .search input::placeholder{color:var(--sub);opacity:1}
+  /* ブラウザが自動で出す「×」を消す（下の自前の「×」と二重にならないように） */
+  .search input::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none}
+  .search input:focus{outline:3px solid var(--focus);outline-offset:1px;border-color:var(--accent)}
+  .search .clear{position:absolute;right:6px;top:50%;transform:translateY(-50%);border:0;background:none;font-size:18px;color:var(--sub);cursor:pointer;padding:4px 8px;display:none}
+  .tabs{display:flex;flex-wrap:wrap;gap:6px}
+  .tab{font:inherit;font-size:13px;font-weight:700;padding:7px 14px;border-radius:20px;border:1px solid var(--field-line);background:#fff;color:var(--ink);cursor:pointer}
+  .tab:hover{border-color:var(--accent)}
+  .tab.is-on{background:var(--accent2);border-color:var(--accent2);color:#fff}
+  .tab:focus-visible,.star:focus-visible,.card h2 a:focus-visible,.search .clear:focus-visible,.empty button:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+  .count{flex:1 0 100%;margin:0;font-size:12px;color:var(--sub)}
+
+  /* カードを横に並べる（画面幅に合わせて1〜3列） */
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:14px;margin-top:16px}
+  .card{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px 12px;
+    display:flex;flex-direction:column;box-shadow:0 1px 3px rgba(0,0,0,.04);transition:box-shadow .15s,border-color .15s}
+  .card:hover{border-color:var(--accent);box-shadow:0 3px 10px rgba(0,0,0,.10)}
+  .card.is-fav{border-color:#e0b400;background:#fffdf3}
+  .card[hidden]{display:none}
+  .chip{align-self:flex-start;font-size:11px;font-weight:700;border-radius:4px;padding:1px 8px;margin-bottom:6px}
+  .chip-doc{background:#e3eefb;color:#1d4f8f}
+  .chip-calc{background:#e4f5e9;color:#1c6a37}
+  .chip-file{background:#f1e8fa;color:#5a2d8c}
+  .card h2{margin:0 34px 4px 0;font-size:15.5px;line-height:1.45}
+  .card h2 a{color:var(--accent2);text-decoration:none}
+  /* カード全体を押せるようにする（リンクの当たり判定をカード全面に広げる） */
+  .card h2 a::after{content:"";position:absolute;inset:0;border-radius:10px}
+  .lead{margin:0 0 6px;font-size:13px;font-weight:700;color:var(--ink)}
+  /* 説明は途中で切らずに全文を出す（「外部に送信されません」等の大事な一文が隠れないように） */
+  .desc{margin:0;font-size:12.5px;color:var(--sub)}
+  .foot{margin-top:auto;padding-top:10px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .author{font-size:11.5px;color:var(--sub)}
+  .go{margin-left:auto;font-size:12px;font-weight:700;color:#fff;background:var(--accent);border-radius:20px;padding:5px 14px;white-space:nowrap}
+  .star{position:absolute;top:8px;right:8px;z-index:2;width:34px;height:34px;border:0;border-radius:50%;background:none;
+    font-size:20px;line-height:1;color:var(--sub);cursor:pointer}
+  .star:hover{background:#eef2f6}
+  .star[aria-pressed="true"]{color:#8a6300}
+  .empty{margin:28px 0;padding:22px;text-align:center;background:#fff;border:1px dashed var(--field-line);border-radius:10px;font-size:14px;color:var(--sub)}
+  .empty button{font:inherit;font-weight:700;margin-top:8px;padding:6px 16px;border-radius:20px;border:1px solid var(--accent);background:#fff;color:var(--accent);cursor:pointer}
+  .note{margin-top:28px;font-size:11.5px;color:var(--sub);background:#fff7d6;border:1px solid #ecd98a;border-radius:8px;padding:10px 12px}
+  @media (max-width:520px){ .grid{grid-template-columns:1fr} .bar{padding:10px 0 8px} .tab{padding:6px 11px} }
+  /* 縦が短い画面（スマホの横向き等）では、帯が画面を塞がないよう上に固定しない */
+  @media (max-height:560px){ .bar{position:static} }
+  /* スクリプトが動かないときは、使えない検索欄・分類・☆を隠す（カードは普通のリンクとして全部出る） */
+  html:not(.js) .bar, html:not(.js) .star{display:none}
 </style>
 </head>
 <body>
 <header>
-  <h1>めぐみ事務所　ツール一覧</h1>
-  <p>事務所内で使う各種作成ツールのポータルです。下のカードから使いたいツールを開いてください。</p>
+  <div class="in">
+    <h1>めぐみ事務所　ツール一覧</h1>
+    <p>名前や用途で探すか、分類を選んでください。☆を押したツールは一番上に固定されます。</p>
+  </div>
 </header>
 <main>
-  <div class="list">
-    <a class="card" href="risyoku-annai/">
-      <div>
-        <h2>離職案内ジェネレータ</h2>
-        <p>離職票に同封する案内文書を都道府県別に作成。QRコードは事務所の中継ページを指すため、労働局がパンフレットを差し替えても、配布済みの紙がそのまま最新につながります。</p>
-      </div>
-      <span class="go">開く →</span>
-    </a>
-
-    <a class="card" href="roudou-tsuchisho/">
-      <div>
-        <h2>労働条件通知書・雇用契約書 作成ツール</h2>
-        <p>入力内容から労働条件通知書／雇用契約書／変更通知書を自動作成。印刷・PDF・Word・Excel出力、複数人の一括作成に対応。</p>
-      </div>
-      <span class="go">開く →</span>
-    </a>
-    <a class="card" href="shoguu-baseup/">
-      <div>
-        <h2>処遇改善加算・ベースアップ評価料 試算＆チェックツール</h2>
-        <p>制度判定・処遇改善試算・ベースアップ評価料試算・要件チェック・賃金規程パターン（条文案）・手当改定シミュレーター・実績報告サポートまで対応。介護・医療・障害福祉・保育の4分野に対応。</p>
-      </div>
-      <span class="go">開く →</span>
-    </a>
-    <a class="card" href="subsidy-navi/">
-      <div>
-        <h2>助成金ナビ</h2>
-        <p>雇用関係助成金を検索・比較。締切・期限計算機、用語集、顧客向け提案資料の自動作成にも対応。</p>
-      </div>
-      <span class="go">開く →</span>
-    </a>
-    <a class="card" href="nenkan-henkei-calendar/">
-      <div>
-        <h2>1年変形カレンダー作成ツール</h2>
-        <p>1年単位の変形労働時間制の年間カレンダーを作成。パターン適用・法定チェック(週52h・48h超週・連続勤務日数等)・Excel(協定届別紙含む4シート)出力・印刷に対応。</p>
-      </div>
-      <span class="go">開く →</span>
-    </a>
-    <a class="card" href="hyojun-hoshu-xml/">
-      <div>
-        <h2>標準報酬 通知書XML→Excel一覧 変換ツール</h2>
-        <p>年金機構の電子公文書XML（標準報酬決定通知書＝算定・改定通知書＝月変）を読み込み、被保険者の一覧表に変換。Excel貼り付け用コピーとCSV保存に対応。データは外部に送信されません。</p>
-      </div>
-      <span class="go">開く →</span>
-    </a>
-    <a class="card" href="pdf-rename/">
-      <div>
-        <h2>PDF爆速リネーム＆分割・結合ツール</h2>
-        <p>スキャンしたPDF・画像を、社員名簿（Excel/CSV）から選んだ社員番号・氏名と書類種別で一括リネーム。ページ分割・結合・回転、フォルダへの一括保存にも対応。データは外部に送信されません。（作成：尾形）</p>
-      </div>
-      <span class="go">開く →</span>
-    </a>
-    <a class="card" href="pdf-kuronuri/">
-      <div>
-        <h2>PDF黒塗り＆画面注釈スタジオ</h2>
-        <p>PDF・画像の見せたくない部分を黒塗りし、矢印・枠・文字などの注釈を付けてPDFや画像で保存。黒塗りは画像に焼き付けるので、下の文字は取り出せません。データは外部に送信されません。（作成：尾形）</p>
-      </div>
-      <span class="go">開く →</span>
-    </a>
-    <!-- 新しいツールを追加する場合は、この上に <a class="card" href="フォルダ名/"> ... </a> を1件追加してください -->
+  <div class="bar">
+    <div class="search" role="search">
+      <input type="search" id="q" placeholder="ツールを探す（例：通知書、黒塗り、助成金）" aria-label="ツールを探す" autocomplete="off">
+      <button type="button" class="clear" id="clear" aria-label="検索の文字を消す">×</button>
+    </div>
+    <div class="tabs" role="group" aria-label="分類でしぼる">
+      <button type="button" class="tab is-on" data-cat="all" aria-pressed="true">すべて</button>
+      <button type="button" class="tab" data-cat="doc" aria-pressed="false">書類を作る</button>
+      <button type="button" class="tab" data-cat="calc" aria-pressed="false">試算・調べる</button>
+      <button type="button" class="tab" data-cat="file" aria-pressed="false">PDF・データ加工</button>
+    </div>
+    <p class="count" id="count" aria-live="polite"></p>
   </div>
+
+  <div class="grid" id="grid">
+    <!-- 新しいツールを追加する場合は、下の <article class="card"> … </article> を1件コピーして、一番下のカードの後ろに貼り付けてください。
+         直す所: data-id と href（フォルダ名。data-id は他のカードと重ならないこと。☆の記憶に使う）／
+         data-cat（doc=書類を作る・calc=試算・調べる・file=PDF・データ加工）と chip の文字・クラス（chip-doc／chip-calc／chip-file）／
+         data-keys（検索で見つけてほしい言葉。ひらがなの読みも入れる）／名前（<a> の中）・ひとこと（lead）・説明（desc）／
+         作成者を出すときは foot の中に <span class="author">作成：○○</span> を「開く →」の前に置く。
+         ☆ボタンは直さなくてよい（読み上げ用の名前は、名前の文字から自動で付く）。
+         ※ 画面では☆を押したカードが先頭に移りますが、このファイルの中身は変わりません。 -->
+    <article class="card" data-id="roudou-tsuchisho" data-cat="doc" data-keys="ろうどうじょうけん 雇入れ 通知書 契約書 入社 更新">
+      <span class="chip chip-doc">書類を作る</span>
+      <h2><a href="roudou-tsuchisho/">労働条件通知書・雇用契約書 作成ツール</a></h2>
+      <button type="button" class="star" aria-pressed="false">☆</button>
+      <p class="lead">入社・契約更新・条件変更のときに</p>
+      <p class="desc">入力内容から労働条件通知書／雇用契約書／変更通知書を自動作成。印刷・PDF・Word・Excel出力、複数人の一括作成に対応。</p>
+      <div class="foot"><span class="go" aria-hidden="true">開く →</span></div>
+    </article>
+    <article class="card" data-id="risyoku-annai" data-cat="doc" data-keys="りしょく 退職 離職票 失業 ハローワーク QR">
+      <span class="chip chip-doc">書類を作る</span>
+      <h2><a href="risyoku-annai/">離職案内ジェネレータ</a></h2>
+      <button type="button" class="star" aria-pressed="false">☆</button>
+      <p class="lead">離職票に案内文書を同封するときに</p>
+      <p class="desc">離職票に同封する案内文書を都道府県別に作成。QRコードは事務所の中継ページを指すため、労働局がパンフレットを差し替えても、配布済みの紙がそのまま最新につながります。</p>
+      <div class="foot"><span class="go" aria-hidden="true">開く →</span></div>
+    </article>
+    <article class="card" data-id="nenkan-henkei-calendar" data-cat="doc" data-keys="へんけい 変形労働 年間カレンダー 協定届 休日">
+      <span class="chip chip-doc">書類を作る</span>
+      <h2><a href="nenkan-henkei-calendar/">1年変形カレンダー作成ツール</a></h2>
+      <button type="button" class="star" aria-pressed="false">☆</button>
+      <p class="lead">1年単位の変形労働時間制の届出準備に</p>
+      <p class="desc">1年単位の変形労働時間制の年間カレンダーを作成。パターン適用・法定チェック(週52h・48h超週・連続勤務日数等)・Excel(協定届別紙含む4シート)出力・印刷に対応。</p>
+      <div class="foot"><span class="go" aria-hidden="true">開く →</span></div>
+    </article>
+    <article class="card" data-id="shoguu-baseup" data-cat="calc" data-keys="しょぐうかいぜん ベア 介護 医療 福祉 保育 加算 試算">
+      <span class="chip chip-calc">試算・調べる</span>
+      <h2><a href="shoguu-baseup/">処遇改善加算・ベースアップ評価料 試算＆チェックツール</a></h2>
+      <button type="button" class="star" aria-pressed="false">☆</button>
+      <p class="lead">介護・医療・障害福祉・保育の加算の試算に</p>
+      <p class="desc">制度判定・処遇改善試算・ベースアップ評価料試算・要件チェック・賃金規程パターン（条文案）・手当改定シミュレーター・実績報告サポートまで対応。介護・医療・障害福祉・保育の4分野に対応。</p>
+      <div class="foot"><span class="go" aria-hidden="true">開く →</span></div>
+    </article>
+    <article class="card" data-id="subsidy-navi" data-cat="calc" data-keys="じょせいきん 補助金 キャリアアップ 締切 提案">
+      <span class="chip chip-calc">試算・調べる</span>
+      <h2><a href="subsidy-navi/">助成金ナビ</a></h2>
+      <button type="button" class="star" aria-pressed="false">☆</button>
+      <p class="lead">使える助成金を探す・提案するときに</p>
+      <p class="desc">雇用関係助成金を検索・比較。締切・期限計算機、用語集、顧客向け提案資料の自動作成にも対応。</p>
+      <div class="foot"><span class="go" aria-hidden="true">開く →</span></div>
+    </article>
+    <article class="card" data-id="hyojun-hoshu-xml" data-cat="file" data-keys="ひょうじゅんほうしゅう 算定 月変 公文書 XML 年金機構 e-Gov">
+      <span class="chip chip-file">PDF・データ加工</span>
+      <h2><a href="hyojun-hoshu-xml/">標準報酬 通知書XML→Excel一覧 変換ツール</a></h2>
+      <button type="button" class="star" aria-pressed="false">☆</button>
+      <p class="lead">年金機構の公文書XMLを一覧にしたいときに</p>
+      <p class="desc">年金機構の電子公文書XML（標準報酬決定通知書＝算定・改定通知書＝月変）を読み込み、被保険者の一覧表に変換。Excel貼り付け用コピーとCSV保存に対応。データは外部に送信されません。</p>
+      <div class="foot"><span class="go" aria-hidden="true">開く →</span></div>
+    </article>
+    <article class="card" data-id="pdf-rename" data-cat="file" data-keys="リネーム 名前変更 分割 結合 回転 スキャン">
+      <span class="chip chip-file">PDF・データ加工</span>
+      <h2><a href="pdf-rename/">PDF爆速リネーム＆分割・結合ツール</a></h2>
+      <button type="button" class="star" aria-pressed="false">☆</button>
+      <p class="lead">スキャンしたPDFの名前付け・分割・結合に</p>
+      <p class="desc">スキャンしたPDF・画像を、社員名簿（Excel/CSV）から選んだ社員番号・氏名と書類種別で一括リネーム。ページ分割・結合・回転、フォルダへの一括保存にも対応。データは外部に送信されません。</p>
+      <div class="foot"><span class="author">作成：尾形</span><span class="go" aria-hidden="true">開く →</span></div>
+    </article>
+    <article class="card" data-id="pdf-kuronuri" data-cat="file" data-keys="くろぬり マスキング 墨消し すみけし 注釈 矢印 スクリーンショット">
+      <span class="chip chip-file">PDF・データ加工</span>
+      <h2><a href="pdf-kuronuri/">PDF黒塗り＆画面注釈スタジオ</a></h2>
+      <button type="button" class="star" aria-pressed="false">☆</button>
+      <p class="lead">見せたくない部分を隠す・説明を書き込むときに</p>
+      <p class="desc">PDF・画像の見せたくない部分を黒塗りし、矢印・枠・文字などの注釈を付けてPDFや画像で保存。黒塗りは画像に焼き付けるので、下の文字は取り出せません。データは外部に送信されません。</p>
+      <div class="foot"><span class="author">作成：尾形</span><span class="go" aria-hidden="true">開く →</span></div>
+    </article>
+  </div>
+  <div class="empty" id="empty" hidden>
+    当てはまるツールが見つかりません。言葉を短くするか、分類を「すべて」に戻してください。<br>
+    <button type="button" id="reset">条件をすべて消す</button>
+  </div>
+
   <div class="note">
     ※ これらは下書き作成を支援するツールです。明示事項の要否・文言・条番号は最新の法令（e-Gov／厚労省）と所属社労士の確認を要します。入力内容はブラウザ内で処理され、外部サーバーには送信されません。
   </div>
 </main>
+<script>
+(function () {
+  'use strict';
+  // ===== 一覧ページの絞り込み・よく使うツールの固定 =====
+  // スクリプトが動かない環境でも、カードは普通のリンクとして全部表示される。
+  // スクリプトが動いた印を付ける（これがあるときだけ検索欄・分類・☆を表示する）
+  document.documentElement.classList.add('js');
+  // よく使うツールのフォルダ名を覚えておく場所（このブラウザの中だけ。外部には送らない）
+  var FAVORITE_STORAGE_KEY = 'megumi_tools_portal_favorites_v1';
+  var grid = document.getElementById('grid');
+  var cards = Array.prototype.slice.call(grid.querySelectorAll('.card'));
+  var searchInput = document.getElementById('q');
+  var clearButton = document.getElementById('clear');
+  var countLabel = document.getElementById('count');
+  var emptyBox = document.getElementById('empty');
+  var tabs = Array.prototype.slice.call(document.querySelectorAll('.tab'));
+  var selectedCategory = 'all';
+
+  // 全角英数字を半角に、カタカナをひらがなに、大文字を小文字にそろえる（「ＰＤＦ」「くろぬり」でも見つかるように）
+  function normalize(text) {
+    return String(text).normalize('NFKC').toLowerCase()
+      .replace(/[ァ-ヶ]/g, function (ch) { return String.fromCharCode(ch.charCodeAt(0) - 0x60); });
+  }
+
+  // カードごとに、元の並び順と「検索される文字」を先に控えておく
+  var originalOrder = new Map();
+  var searchTextOf = new Map();
+  cards.forEach(function (card, index) {
+    originalOrder.set(card, index);
+    searchTextOf.set(card, normalize(card.textContent + ' ' + (card.dataset.keys || '')));
+  });
+
+  function loadFavorites() {
+    try {
+      var saved = JSON.parse(localStorage.getItem(FAVORITE_STORAGE_KEY) || '[]');
+      // 保存内容が壊れていても落ちないよう、文字列の配列だけを受け取る
+      return Array.isArray(saved) ? saved.filter(function (value) { return typeof value === 'string'; }) : [];
+    } catch (error) { return []; }
+  }
+  function saveFavorites(list) {
+    // 保存できない環境では、固定が次回に残らないだけ（画面は動く）
+    try { localStorage.setItem(FAVORITE_STORAGE_KEY, JSON.stringify(list)); } catch (error) { /* 何もしない */ }
+  }
+  var favorites = loadFavorites();
+
+  // ☆の見た目と並び順を、今の登録内容に合わせる
+  function applyFavorites() {
+    cards.forEach(function (card) {
+      var isFavorite = favorites.indexOf(card.dataset.id) !== -1;
+      var star = card.querySelector('.star');
+      var toolName = card.querySelector('h2 a').textContent;
+      card.classList.toggle('is-fav', isFavorite);
+      star.textContent = isFavorite ? '★' : '☆';
+      // 読み上げ用の名前は固定にし、登録済みかどうかは aria-pressed（押されている／いない）で伝える
+      star.setAttribute('aria-pressed', isFavorite ? 'true' : 'false');
+      star.setAttribute('aria-label', toolName + ' をよく使うツールとして先頭に固定');
+      star.title = isFavorite ? 'よく使うツールから外す' : 'よく使うツールに登録（上に固定）';
+    });
+    // 登録したものを先頭に、それ以外は元の順に並べ直す
+    cards.slice().sort(function (a, b) {
+      var rankA = a.classList.contains('is-fav') ? 0 : 1;
+      var rankB = b.classList.contains('is-fav') ? 0 : 1;
+      return (rankA - rankB) || (originalOrder.get(a) - originalOrder.get(b));
+    }).forEach(function (card) { grid.appendChild(card); });
+  }
+
+  // 検索の言葉（空白で区切ると、すべて含むものだけ）と分類で、カードの表示を切り替える
+  function applyFilter() {
+    var words = normalize(searchInput.value).split(/\s+/).filter(Boolean);
+    var shownCount = 0;
+    cards.forEach(function (card) {
+      var matchesCategory = selectedCategory === 'all' || card.dataset.cat === selectedCategory;
+      var text = searchTextOf.get(card);
+      var matchesWords = words.every(function (word) { return text.indexOf(word) !== -1; });
+      var isShown = matchesCategory && matchesWords;
+      card.hidden = !isShown;
+      if (isShown) { shownCount += 1; }
+    });
+    clearButton.style.display = searchInput.value ? 'block' : 'none';
+    emptyBox.hidden = shownCount !== 0;
+    countLabel.textContent = (shownCount === cards.length)
+      ? '全 ' + cards.length + ' 件'
+      : cards.length + ' 件中 ' + shownCount + ' 件を表示';
+  }
+
+  function selectCategory(category) {
+    selectedCategory = category;
+    tabs.forEach(function (tab) {
+      var isOn = tab.dataset.cat === category;
+      tab.classList.toggle('is-on', isOn);
+      tab.setAttribute('aria-pressed', isOn ? 'true' : 'false');
+    });
+    applyFilter();
+  }
+
+  tabs.forEach(function (tab) {
+    tab.addEventListener('click', function () { selectCategory(tab.dataset.cat); });
+  });
+  searchInput.addEventListener('input', applyFilter);
+  clearButton.addEventListener('click', function () { searchInput.value = ''; applyFilter(); searchInput.focus(); });
+  document.getElementById('reset').addEventListener('click', function () {
+    searchInput.value = ''; selectCategory('all'); searchInput.focus();
+  });
+  // ☆を押したら登録・解除を切り替える
+  grid.addEventListener('click', function (event) {
+    var star = event.target.closest('.star');
+    if (!star) { return; }
+    var id = star.closest('.card').dataset.id;
+    var position = favorites.indexOf(id);
+    if (position === -1) { favorites.push(id); } else { favorites.splice(position, 1); }
+    saveFavorites(favorites);
+    applyFavorites();
+    star.focus();
+  });
+  // 「/」キーで検索欄へ移動。
+  // 文字入力中（入力欄・日本語変換中）や、Ctrl・Alt などと一緒に押したとき（ブラウザの機能）は邪魔しない
+  document.addEventListener('keydown', function (event) {
+    if (event.key !== '/' || event.defaultPrevented || event.isComposing) { return; }
+    if (event.ctrlKey || event.metaKey || event.altKey) { return; }
+    var target = event.target;
+    if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) { return; }
+    event.preventDefault();
+    searchInput.focus();
+  });
+
+  applyFavorites();
+  applyFilter();
+})();
+</script>
 </body>
 </html>
