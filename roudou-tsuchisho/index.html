@@ -4191,16 +4191,17 @@ function calcImportAllows(){
      ★発効日は県ごとに 2026-10-01〜2026-12-02 までばらつく。「10月に一斉に切り替わる」前提で書き換えないこと。
    - 令和7年度: 厚生労働省「令和7年度地域別最低賃金 全国一覧」https://www.mhlw.go.jp/content/11200000/001571192.pdf ／発効日は同一覧（legal-research確認 2026-07-05）
    - 令和6年度: 厚生労働省・兵庫労働局「地域別最低賃金全国一覧（令和6年）」ほか2ソースで相互照合（legal-research確認 2026-07-05）
+    ★2026-12-10：厚労省 令和8年度全国一覧PDF（001753404）で47県の金額・発効日を確認し、全県発効済みのため残り15県も provisional:false にした（金額・発効日は変更なし）。
    来年度改定時は、各県配列の先頭に {year,amount,eff} を1件足すだけで自動判定・年度選択がそのまま働く。 ===== */
-const MIN_WAGE_CHECKED='2026-10-21';   // 最低賃金テーブルを一次資料で確認した日（デッドマン表示の基準日）
+const MIN_WAGE_CHECKED='2026-12-10';   // 最低賃金テーブルを一次資料で確認した日（デッドマン表示の基準日）
 const MIN_WAGE_SOURCE='厚生労働省「地域別最低賃金の全国一覧」https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/koyou_roudou/roudoukijun/minimumichiran/';
 const MIN_WAGE_DATA={
  "北海道":[{year:"令和8年度",amount:1131,eff:"2026-10-01",provisional:false},{year:"令和7年度",amount:1075,eff:"2025-10-04"},{year:"令和6年度",amount:1010,eff:"2024-10-01"}],
- "青森県":[{year:"令和8年度",amount:1090,eff:"2026-10-29",provisional:true},{year:"令和7年度",amount:1029,eff:"2025-11-21"},{year:"令和6年度",amount:953,eff:"2024-10-05"}],
- "岩手県":[{year:"令和8年度",amount:1090,eff:"2026-12-01",provisional:true},{year:"令和7年度",amount:1031,eff:"2025-12-01"},{year:"令和6年度",amount:952,eff:"2024-10-27"}],
+ "青森県":[{year:"令和8年度",amount:1090,eff:"2026-10-29",provisional:false},{year:"令和7年度",amount:1029,eff:"2025-11-21"},{year:"令和6年度",amount:953,eff:"2024-10-05"}],
+ "岩手県":[{year:"令和8年度",amount:1090,eff:"2026-12-01",provisional:false},{year:"令和7年度",amount:1031,eff:"2025-12-01"},{year:"令和6年度",amount:952,eff:"2024-10-27"}],
  "宮城県":[{year:"令和8年度",amount:1098,eff:"2026-10-01",provisional:false},{year:"令和7年度",amount:1038,eff:"2025-10-04"},{year:"令和6年度",amount:973,eff:"2024-10-01"}],
  "秋田県":[{year:"令和8年度",amount:1090,eff:"2026-10-14",provisional:false},{year:"令和7年度",amount:1031,eff:"2026-03-31"},{year:"令和6年度",amount:951,eff:"2024-10-01"}],
- "山形県":[{year:"令和8年度",amount:1092,eff:"2026-10-30",provisional:true},{year:"令和7年度",amount:1032,eff:"2025-12-23"},{year:"令和6年度",amount:955,eff:"2024-10-19"}],
+ "山形県":[{year:"令和8年度",amount:1092,eff:"2026-10-30",provisional:false},{year:"令和7年度",amount:1032,eff:"2025-12-23"},{year:"令和6年度",amount:955,eff:"2024-10-19"}],
  "福島県":[{year:"令和8年度",amount:1094,eff:"2026-10-16",provisional:false},{year:"令和7年度",amount:1033,eff:"2026-01-01"},{year:"令和6年度",amount:955,eff:"2024-10-05"}],
  "茨城県":[{year:"令和8年度",amount:1136,eff:"2026-10-18",provisional:false},{year:"令和7年度",amount:1074,eff:"2025-10-12"},{year:"令和6年度",amount:1005,eff:"2024-10-01"}],
  "栃木県":[{year:"令和8年度",amount:1125,eff:"2026-10-01",provisional:false},{year:"令和7年度",amount:1068,eff:"2025-10-01"},{year:"令和6年度",amount:1004,eff:"2024-10-01"}],
@@ -4213,14 +4214,14 @@ const MIN_WAGE_DATA={
  "富山県":[{year:"令和8年度",amount:1119,eff:"2026-10-01",provisional:false},{year:"令和7年度",amount:1062,eff:"2025-10-12"},{year:"令和6年度",amount:998,eff:"2024-10-01"}],
  "石川県":[{year:"令和8年度",amount:1113,eff:"2026-10-03",provisional:false},{year:"令和7年度",amount:1054,eff:"2025-10-08"},{year:"令和6年度",amount:984,eff:"2024-10-05"}],
  "福井県":[{year:"令和8年度",amount:1112,eff:"2026-10-04",provisional:false},{year:"令和7年度",amount:1053,eff:"2025-10-08"},{year:"令和6年度",amount:984,eff:"2024-10-05"}],
- "山梨県":[{year:"令和8年度",amount:1113,eff:"2026-11-01",provisional:true},{year:"令和7年度",amount:1052,eff:"2025-12-01"},{year:"令和6年度",amount:988,eff:"2024-10-01"}],
+ "山梨県":[{year:"令和8年度",amount:1113,eff:"2026-11-01",provisional:false},{year:"令和7年度",amount:1052,eff:"2025-12-01"},{year:"令和6年度",amount:988,eff:"2024-10-01"}],
  "長野県":[{year:"令和8年度",amount:1117,eff:"2026-10-02",provisional:false},{year:"令和7年度",amount:1061,eff:"2025-10-03"},{year:"令和6年度",amount:998,eff:"2024-10-01"}],
  "岐阜県":[{year:"令和8年度",amount:1121,eff:"2026-10-01",provisional:false},{year:"令和7年度",amount:1065,eff:"2025-10-18"},{year:"令和6年度",amount:1001,eff:"2024-10-01"}],
  "静岡県":[{year:"令和8年度",amount:1154,eff:"2026-10-15",provisional:false},{year:"令和7年度",amount:1097,eff:"2025-11-01"},{year:"令和6年度",amount:1034,eff:"2024-10-01"}],
  "愛知県":[{year:"令和8年度",amount:1195,eff:"2026-10-01",provisional:false},{year:"令和7年度",amount:1140,eff:"2025-10-18"},{year:"令和6年度",amount:1077,eff:"2024-10-01"}],
  "三重県":[{year:"令和8年度",amount:1143,eff:"2026-10-01",provisional:false},{year:"令和7年度",amount:1087,eff:"2025-11-21"},{year:"令和6年度",amount:1023,eff:"2024-10-01"}],
  "滋賀県":[{year:"令和8年度",amount:1136,eff:"2026-10-03",provisional:false},{year:"令和7年度",amount:1080,eff:"2025-10-05"},{year:"令和6年度",amount:1017,eff:"2024-10-01"}],
- "京都府":[{year:"令和8年度",amount:1180,eff:"2026-11-16",provisional:true},{year:"令和7年度",amount:1122,eff:"2025-11-21"},{year:"令和6年度",amount:1058,eff:"2024-10-01"}],
+ "京都府":[{year:"令和8年度",amount:1180,eff:"2026-11-16",provisional:false},{year:"令和7年度",amount:1122,eff:"2025-11-21"},{year:"令和6年度",amount:1058,eff:"2024-10-01"}],
  "大阪府":[{year:"令和8年度",amount:1231,eff:"2026-10-01",provisional:false},{year:"令和7年度",amount:1177,eff:"2025-10-16"},{year:"令和6年度",amount:1114,eff:"2024-10-01"}],
  "兵庫県":[{year:"令和8年度",amount:1172,eff:"2026-10-01",provisional:false},{year:"令和7年度",amount:1116,eff:"2025-10-04"},{year:"令和6年度",amount:1052,eff:"2024-10-01"}],
  "奈良県":[{year:"令和8年度",amount:1107,eff:"2026-10-04",provisional:false},{year:"令和7年度",amount:1051,eff:"2025-11-16"},{year:"令和6年度",amount:986,eff:"2024-10-01"}],
@@ -4230,18 +4231,18 @@ const MIN_WAGE_DATA={
  "岡山県":[{year:"令和8年度",amount:1104,eff:"2026-10-02",provisional:false},{year:"令和7年度",amount:1047,eff:"2025-12-01"},{year:"令和6年度",amount:982,eff:"2024-10-02"}],
  "広島県":[{year:"令和8年度",amount:1141,eff:"2026-10-11",provisional:false},{year:"令和7年度",amount:1085,eff:"2025-11-01"},{year:"令和6年度",amount:1020,eff:"2024-10-01"}],
  "山口県":[{year:"令和8年度",amount:1101,eff:"2026-10-08",provisional:false},{year:"令和7年度",amount:1043,eff:"2025-10-16"},{year:"令和6年度",amount:979,eff:"2024-10-01"}],
- "徳島県":[{year:"令和8年度",amount:1103,eff:"2026-11-01",provisional:true},{year:"令和7年度",amount:1046,eff:"2026-01-01"},{year:"令和6年度",amount:980,eff:"2024-11-01"}],
+ "徳島県":[{year:"令和8年度",amount:1103,eff:"2026-11-01",provisional:false},{year:"令和7年度",amount:1046,eff:"2026-01-01"},{year:"令和6年度",amount:980,eff:"2024-11-01"}],
  "香川県":[{year:"令和8年度",amount:1092,eff:"2026-10-01",provisional:false},{year:"令和7年度",amount:1036,eff:"2025-10-18"},{year:"令和6年度",amount:970,eff:"2024-10-02"}],
- "愛媛県":[{year:"令和8年度",amount:1093,eff:"2026-11-01",provisional:true},{year:"令和7年度",amount:1033,eff:"2025-12-01"},{year:"令和6年度",amount:956,eff:"2024-10-13"}],
- "高知県":[{year:"令和8年度",amount:1086,eff:"2026-10-29",provisional:true},{year:"令和7年度",amount:1023,eff:"2025-12-01"},{year:"令和6年度",amount:952,eff:"2024-10-09"}],
+ "愛媛県":[{year:"令和8年度",amount:1093,eff:"2026-11-01",provisional:false},{year:"令和7年度",amount:1033,eff:"2025-12-01"},{year:"令和6年度",amount:956,eff:"2024-10-13"}],
+ "高知県":[{year:"令和8年度",amount:1086,eff:"2026-10-29",provisional:false},{year:"令和7年度",amount:1023,eff:"2025-12-01"},{year:"令和6年度",amount:952,eff:"2024-10-09"}],
  "福岡県":[{year:"令和8年度",amount:1114,eff:"2026-10-04",provisional:false},{year:"令和7年度",amount:1057,eff:"2025-11-16"},{year:"令和6年度",amount:992,eff:"2024-10-05"}],
- "佐賀県":[{year:"令和8年度",amount:1095,eff:"2026-11-15",provisional:true},{year:"令和7年度",amount:1030,eff:"2025-11-21"},{year:"令和6年度",amount:956,eff:"2024-10-17"}],
- "長崎県":[{year:"令和8年度",amount:1087,eff:"2026-11-02",provisional:true},{year:"令和7年度",amount:1031,eff:"2025-12-01"},{year:"令和6年度",amount:953,eff:"2024-10-12"}],
- "熊本県":[{year:"令和8年度",amount:1092,eff:"2026-12-01",provisional:true},{year:"令和7年度",amount:1034,eff:"2026-01-01"},{year:"令和6年度",amount:952,eff:"2024-10-05"}],
- "大分県":[{year:"令和8年度",amount:1096,eff:"2026-11-01",provisional:true},{year:"令和7年度",amount:1035,eff:"2026-01-01"},{year:"令和6年度",amount:954,eff:"2024-10-05"}],
- "宮崎県":[{year:"令和8年度",amount:1085,eff:"2026-10-24",provisional:true},{year:"令和7年度",amount:1023,eff:"2025-11-16"},{year:"令和6年度",amount:952,eff:"2024-10-05"}],
- "鹿児島県":[{year:"令和8年度",amount:1090,eff:"2026-10-25",provisional:true},{year:"令和7年度",amount:1026,eff:"2025-11-01"},{year:"令和6年度",amount:953,eff:"2024-10-05"}],
- "沖縄県":[{year:"令和8年度",amount:1086,eff:"2026-12-02",provisional:true},{year:"令和7年度",amount:1023,eff:"2025-12-01"},{year:"令和6年度",amount:952,eff:"2024-10-09"}]
+ "佐賀県":[{year:"令和8年度",amount:1095,eff:"2026-11-15",provisional:false},{year:"令和7年度",amount:1030,eff:"2025-11-21"},{year:"令和6年度",amount:956,eff:"2024-10-17"}],
+ "長崎県":[{year:"令和8年度",amount:1087,eff:"2026-11-02",provisional:false},{year:"令和7年度",amount:1031,eff:"2025-12-01"},{year:"令和6年度",amount:953,eff:"2024-10-12"}],
+ "熊本県":[{year:"令和8年度",amount:1092,eff:"2026-12-01",provisional:false},{year:"令和7年度",amount:1034,eff:"2026-01-01"},{year:"令和6年度",amount:952,eff:"2024-10-05"}],
+ "大分県":[{year:"令和8年度",amount:1096,eff:"2026-11-01",provisional:false},{year:"令和7年度",amount:1035,eff:"2026-01-01"},{year:"令和6年度",amount:954,eff:"2024-10-05"}],
+ "宮崎県":[{year:"令和8年度",amount:1085,eff:"2026-10-24",provisional:false},{year:"令和7年度",amount:1023,eff:"2025-11-16"},{year:"令和6年度",amount:952,eff:"2024-10-05"}],
+ "鹿児島県":[{year:"令和8年度",amount:1090,eff:"2026-10-25",provisional:false},{year:"令和7年度",amount:1026,eff:"2025-11-01"},{year:"令和6年度",amount:953,eff:"2024-10-05"}],
+ "沖縄県":[{year:"令和8年度",amount:1086,eff:"2026-12-02",provisional:false},{year:"令和7年度",amount:1023,eff:"2025-12-01"},{year:"令和6年度",amount:952,eff:"2024-10-09"}]
 };
 let CALC_MW_META=null;   // 現在採用している最低賃金の出所 {pref, year, eff}。手動で額を直接入力したときはnull
 function calcTodayISO(){ const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
